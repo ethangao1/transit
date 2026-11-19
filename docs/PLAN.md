@@ -187,7 +187,11 @@ docs/PLAN.md
 - `app/api/vehicles/route.ts` returning `{ generatedAt, vehicles }` via `'use cache'` helper `getVehicles()` (~15 s `cacheLife`). Feeds fetched in parallel. 500 missing key, 502 upstream failure.
 - Tests: status mapping with `fetchFeeds` mocked; manual curl check of shared `generatedAt`.
 
-### Task 7: Live vehicles on the map
+### Task 7: Live vehicles on the map — DONE (minimal UI, not visually tested per AGENTS.md)
+
+- `useVehicles` (polling, pause when hidden, keeps last data), `vehicleLayers.ts` (`vehiclesToGeoJson`, circle + label layers, labels from zoom 13 in `Noto Sans Bold` because the liberty glyph server only has Noto Sans), `StatusBadge`, `lib/realtime/format.ts` (`formatDelay`, `formatAge`, `isStale`, stale after 45 s).
+- Vehicle layers are added last, above routes and basemap labels. Popup content is built with text nodes, so feed text can't inject HTML. Cancelled trips show "Trip cancelled".
+- Status badge doesn't read the clock until mounted: Cache Components rejects `Date.now()` during prerendering.
 
 - `useVehicles` hook: 15 s polling, pause when hidden, keep last good data, `lastUpdated`, `stale`.
 - GeoJSON source updated with `setData`; circle layer by mode; route labels at higher zoom; popup on click; status badge.
