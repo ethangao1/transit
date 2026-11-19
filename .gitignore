@@ -36,6 +36,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# TransLink static GTFS (not for public redistribution; download separately)
+/google_transit/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

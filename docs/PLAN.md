@@ -19,6 +19,16 @@ Build a Next.js app that shows every TransLink route on a map, plus live vehicle
 - Basemap: OpenFreeMap (`https://tiles.openfreemap.org/styles/liberty`, no key).
 - Tests: Vitest unit tests only. No Playwright for now.
 - The value of `TRANSLINK_API_KEY` is never printed, logged or committed. `.env*` is gitignored.
+- **Legal: TransLink data notice.** TransLink requires that this exact text be *prominently displayed* on the site:
+
+  > Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.
+
+  Rules:
+  - Use the text exactly as given, with no rewording. Keep it in one constant, `TRANSLINK_NOTICE` in `lib/attribution.ts`, and don't retype it anywhere else.
+  - Render it in the root layout (`app/layout.tsx`), so every page shows it, including future pages such as stops and the Time Machine.
+  - It must be readable and visible without user interaction. Don't hide it in a collapsed menu, a tooltip or MapLibre's collapsible attribution control, and don't let the map, panels or popups cover it. A fixed footer bar below the map works.
+  - Normal readable size and contrast: no tiny grey text, and it must pass WCAG AA contrast.
+  - The map's own basemap attribution (OpenFreeMap / © OpenStreetMap contributors) is a separate requirement and stays visible as well.
 
 ## Future Goals (not in scope now, but don't block them)
 
@@ -149,7 +159,9 @@ docs/PLAN.md
 ### Task 3: Map page with the routes layer
 
 - Client component `app/components/TransitMap.tsx`, maplibre-gl + CSS, OpenFreeMap liberty, centre (-123.1, 49.25) zoom 10.
-- Line layer from `routes.geojson` coloured by `color`, thicker SkyTrain. Clean up on unmount. Update metadata in `layout.tsx`.
+- Line layer from `routes.geojson` coloured by `color`, thicker SkyTrain. Use `promoteId: "routeId"` on the source. Clean up on unmount. Update metadata in `layout.tsx`.
+- Add the TransLink data notice (see Requirements): `lib/attribution.ts` exports `TRANSLINK_NOTICE`, and `app/layout.tsx` renders it in a fixed footer that the map sits above, not under. Keep the basemap's OpenStreetMap attribution visible.
+- Test: a Vitest unit test asserts `TRANSLINK_NOTICE` equals the required text exactly. Manual check: the notice is visible on load at desktop and phone widths, and no popup or panel covers it.
 - Read bundled Next docs on client components under `cacheComponents` first. Manual browser check.
 
 ### Task 4: Fetch and decode the realtime feeds, and save a sample
@@ -178,8 +190,17 @@ docs/PLAN.md
 ### Task 8: Per-mode toggles and README
 
 - Checkboxes per mode present in the data; `setFilter` on route and vehicle layers, no re-fetch.
-- README setup steps (`.env`, `gtfs:build`, `feed:sample`, `test`).
+- README setup steps (`.env`, `gtfs:build`, `feed:sample`, `test`). Note the TransLink notice requirement in the README so it isn't removed.
+- Check that the mode panel doesn't cover the TransLink notice.
 - Tests: filter-expression builder.
+
+### Task 9 (later): GTFS download and build-time generation
+
+- Raw feed `google_transit/` is gitignored (103 MB, replaced every few weeks; the agency download is the official copy).
+- Add `npm run gtfs:download` to fetch TransLink's static GTFS zip into `google_transit/`. Before writing it, confirm the official download URL and TransLink's terms of use with the user; don't guess the URL.
+- Once there's a deploy target, generate outputs at build time (`prebuild`: download → `gtfs:build` → `next build`), add `data/gtfs/` and `public/gtfs/` to `.gitignore` and stop committing them. Until then, generated files stay committed so a fresh clone runs without the raw feed.
+- Test fixtures in `tests/fixtures/` stay committed.
+- README: explain where the GTFS comes from and how to refresh it.
 
 ## Findings
 
