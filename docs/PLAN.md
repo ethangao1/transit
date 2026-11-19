@@ -171,7 +171,7 @@ docs/PLAN.md
 - Add `gtfs-realtime-bindings`. Never log the key. Record which delay fields TransLink sends here; if only `time`, stop and ask.
 - Tests: decode fixtures, >0 vehicles and trip updates, required fields present.
 
-### Task 5: Merge logic and delay selection
+### Task 5: Merge logic and delay selection — DONE
 
 - `lib/realtime/merge.ts`: `indexTripUpdates`, `buildVehicles(positions, tripUpdates, lookups)`; `lib/gtfs/lookups.ts` loads JSON once per process.
 - Tests: stop-level delay, trip-level fallback, `null`, negative delay, unknown trip, missing position, real fixtures.

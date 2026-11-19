@@ -1,0 +1,242 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import GtfsRealtimeBindings from "gtfs-realtime-bindings";
+import { describe, expect, it } from "vitest";
+import { getLookups } from "../../lib/gtfs/lookups";
+import type { RoutesById, TripsById } from "../../lib/gtfs/types";
+import { decodeFeed } from "../../lib/realtime/fetchFeeds";
+import { buildVehicles, findTripUpdate, indexTripUpdates, selectDelay } from "../../lib/realtime/merge";
+
+const { FeedMessage, TripUpdate } = GtfsRealtimeBindings.transit_realtime;
+
+/** Round-trips through protobuf encoding so fields behave exactly like a real decoded feed. */
+const feed = (entity: object[]) =>
+  decodeFeed(
+    FeedMessage.encode(
+      FeedMessage.fromObject({ header: { gtfsRealtimeVersion: "2.0", timestamp: 1795058146 }, entity }),
+    ).finish(),
+  );
+
+const routes: RoutesById = {
+  "6641": { routeId: "6641", shortName: "99", longName: "Broadway B-Line", mode: "bus", color: "#d04110", hasCustomColor: true, textColor: "#ffffff" },
+  "6612": { routeId: "6612", shortName: "2", longName: "Macdonald", mode: "bus", color: "#4a90d9", hasCustomColor: false, textColor: "#ffffff" },
+};
+const trips: TripsById = {
+  T99: { routeId: "6641", headsign: "99 UBC B-Line", directionId: 0, shapeId: "S99", serviceId: "1" },
+};
+const lookups = { routes, trips };
+
+const vehicleEntity = (id: string, tripId: string, seq: number | null, extra: object = {}) => ({
+  id: `v${id}`,
+  vehicle: {
+    trip: { tripId, routeId: "6641" },
+    vehicle: { id, label: id },
+    position: { latitude: 49.26, longitude: -123.1 },
+    ...(seq === null ? {} : { currentStopSequence: seq }),
+    timestamp: 1795058140,
+    stopId: "50",
+    ...extra,
+  },
+});
+
+const stu = (stopSequence: number, delay?: number, opts: object = {}) => ({
+  stopSequence,
+  ...(delay === undefined ? {} : { arrival: { delay } }),
+  ...opts,
+});
+
+const updateEntity = (tripId: string, stopTimeUpdate: object[], extra: object = {}) => ({
+  id: `u${tripId}`,
+  tripUpdate: { trip: { tripId, routeId: "6641" }, stopTimeUpdate, ...extra },
+});
+
+const SKIPPED = TripUpdate.StopTimeUpdate.ScheduleRelationship.SKIPPED;
+
+describe("selectDelay", () => {
+  const update = (stus: object[], extra: object = {}) =>
+    indexTripUpdates(feed([updateEntity("T", stus, extra)])).get("T")![0];
+
+  it("uses the first stop update at or after the current stop sequence", () => {
+    expect(selectDelay(update([stu(3, 30), stu(5, 90), stu(6, 120)]), 5)).toBe(90);
+    expect(selectDelay(update([stu(6, 120)]), 5)).toBe(120);
+  });
+
+  it("falls back to departure delay when there's no arrival", () => {
+    expect(selectDelay(update([{ stopSequence: 5, departure: { delay: 45 } }]), 5)).toBe(45);
+  });
+
+  it("treats an explicit zero delay as on time, not missing", () => {
+    expect(selectDelay(update([stu(5, 0), stu(6, 200)]), 5)).toBe(0);
+  });
+
+  it("returns negative delays (early)", () => {
+    expect(selectDelay(update([stu(5, -150)]), 5)).toBe(-150);
+  });
+
+  it("skips SKIPPED stops that carry no delay", () => {
+    expect(selectDelay(update([stu(5, undefined, { scheduleRelationship: SKIPPED }), stu(6, 60)]), 5)).toBe(60);
+  });
+
+  it("falls back to trip-level delay, then null", () => {
+    expect(selectDelay(update([stu(2, 30)], { delay: 75 }), 5)).toBe(75);
+    expect(selectDelay(update([stu(2, 30)]), 5)).toBeNull();
+    expect(selectDelay(null, 5)).toBeNull();
+  });
+
+  it("returns null for cancelled trips", () => {
+    const canceled = indexTripUpdates(
+      feed([
+        {
+          id: "c",
+          tripUpdate: {
+            trip: { tripId: "T", scheduleRelationship: "CANCELED" },
+            stopTimeUpdate: [stu(5, 60)],
+          },
+        },
+      ]),
+    ).get("T")![0];
+    expect(selectDelay(canceled, 5)).toBeNull();
+  });
+
+  it("uses all stop updates when the vehicle has no stop sequence", () => {
+    expect(selectDelay(update([stu(1, 10), stu(2, 20)]), null)).toBe(10);
+  });
+});
+
+describe("findTripUpdate", () => {
+  const index = indexTripUpdates(
+    feed([
+      updateEntity("T", [stu(1, 10)], { vehicle: { id: "A" } }),
+      { ...updateEntity("T", [stu(1, 20)], { vehicle: { id: "B" } }), id: "u2" },
+      updateEntity("N", [stu(1, 30)]),
+    ]),
+  );
+
+  it("picks the update naming this vehicle when a trip has several", () => {
+    expect(index.get("T")).toHaveLength(2);
+    expect(findTripUpdate(index, "T", "B")?.vehicle?.id).toBe("B");
+  });
+
+  it("returns null when every update names a different vehicle", () => {
+    expect(findTripUpdate(index, "T", "C")).toBeNull();
+  });
+
+  it("uses an update without a vehicle for any vehicle on that trip", () => {
+    expect(findTripUpdate(index, "N", "C")).not.toBeNull();
+    expect(findTripUpdate(index, "missing", "C")).toBeNull();
+    expect(findTripUpdate(index, null, "C")).toBeNull();
+  });
+});
+
+describe("buildVehicles", () => {
+  it("merges position, static trip/route info and delay", () => {
+    const [v] = buildVehicles(
+      feed([vehicleEntity("9001", "T99", 5)]),
+      feed([updateEntity("T99", [stu(5, 180)])]),
+      lookups,
+    );
+    expect(v).toEqual({
+      id: "9001",
+      label: "9001",
+      lat: expect.closeTo(49.26, 5),
+      lon: expect.closeTo(-123.1, 5),
+      bearing: null,
+      tripId: "T99",
+      routeId: "6641",
+      routeShortName: "99",
+      mode: "bus",
+      color: "#d04110",
+      headsign: "99 UBC B-Line",
+      shapeId: "S99",
+      directionId: 0,
+      delaySec: 180,
+      canceled: false,
+      stopId: "50",
+      currentStopSequence: 5,
+      timestamp: 1795058140,
+    });
+  });
+
+  it("keeps bearing when the feed sends it", () => {
+    const [v] = buildVehicles(
+      feed([vehicleEntity("9001", "T99", 5, { position: { latitude: 49, longitude: -123, bearing: 270 } })]),
+      feed([]),
+      lookups,
+    );
+    expect(v.bearing).toBe(270);
+  });
+
+  it("keeps vehicles on unknown trips, using the realtime route_id", () => {
+    const [v] = buildVehicles(feed([vehicleEntity("9002", "UNKNOWN", 3)]), feed([]), lookups);
+    expect(v).toMatchObject({ tripId: "UNKNOWN", routeId: "6641", routeShortName: "99", headsign: null, shapeId: null, delaySec: null });
+  });
+
+  it("keeps vehicles whose route isn't in the static data, with nulls", () => {
+    const entity = vehicleEntity("9003", "UNKNOWN", 3);
+    entity.vehicle.trip.routeId = "NEWROUTE";
+    const [v] = buildVehicles(feed([entity]), feed([]), lookups);
+    expect(v).toMatchObject({ routeId: "NEWROUTE", routeShortName: null, mode: null, color: null });
+  });
+
+  it("skips vehicles without a position", () => {
+    const entity = vehicleEntity("9004", "T99", 1) as { vehicle: Record<string, unknown> };
+    delete entity.vehicle.position;
+    expect(buildVehicles(feed([entity]), feed([]), lookups)).toEqual([]);
+  });
+
+  it("marks cancelled trips", () => {
+    const [v] = buildVehicles(
+      feed([vehicleEntity("9005", "T99", 2)]),
+      feed([{ id: "c", tripUpdate: { trip: { tripId: "T99", scheduleRelationship: "CANCELED" } } }]),
+      lookups,
+    );
+    expect(v).toMatchObject({ canceled: true, delaySec: null });
+  });
+
+  it("accepts a prebuilt trip update index", () => {
+    const index = indexTripUpdates(feed([updateEntity("T99", [stu(5, -60)])]));
+    expect(buildVehicles(feed([vehicleEntity("9001", "T99", 5)]), index, lookups)[0].delaySec).toBe(-60);
+  });
+});
+
+describe("buildVehicles on the saved TransLink sample", () => {
+  const fixtures = path.join(import.meta.dirname, "../fixtures/realtime");
+  const positions = decodeFeed(readFileSync(path.join(fixtures, "positions.pb")));
+  const tripUpdates = decodeFeed(readFileSync(path.join(fixtures, "tripupdates.pb")));
+
+  it("builds a vehicle for every position, with route info and mostly known delays", async () => {
+    const lookups = await getLookups();
+    const vehicles = buildVehicles(positions, tripUpdates, lookups);
+    expect(vehicles.length).toBe(positions.entity.length);
+    expect(vehicles.every((v) => v.routeShortName && v.mode && v.color)).toBe(true);
+    expect(vehicles.every((v) => Number.isFinite(v.lat) && Number.isFinite(v.lon))).toBe(true);
+    expect(new Set(vehicles.map((v) => v.id)).size).toBe(vehicles.length);
+    const withDelay = vehicles.filter((v) => v.delaySec !== null).length;
+    expect(withDelay / vehicles.length).toBeGreaterThan(0.5);
+    expect(vehicles.every((v) => v.delaySec === null || Math.abs(v.delaySec) < 4 * 3600)).toBe(true);
+  });
+});
+
+describe("getLookups", () => {
+  it("loads the JSON files once and reuses them", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "lookups-"));
+    try {
+      await writeFile(path.join(dir, "routes.json"), JSON.stringify(routes));
+      await writeFile(path.join(dir, "trips.json"), JSON.stringify(trips));
+      await writeFile(path.join(dir, "meta.json"), JSON.stringify({ feedVersion: "X" }));
+      const first = await getLookups(dir);
+      expect(first.routes["6641"].shortName).toBe("99");
+      expect(await getLookups(dir)).toBe(first);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("retries after a failed load", async () => {
+    const dir = path.join(tmpdir(), `missing-lookups-${Date.now()}`);
+    await expect(getLookups(dir)).rejects.toThrow();
+    await expect(getLookups(dir)).rejects.toThrow();
+  });
+});
