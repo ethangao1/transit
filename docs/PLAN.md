@@ -156,7 +156,7 @@ docs/PLAN.md
 - Collect each route's unique shape_ids from trips; MultiLineString per route, `id` = routeId, 5-decimal coordinates. Log file size.
 - Tests: ordering with gaps/out-of-order, dedup, `[lon, lat]`, properties and id.
 
-### Task 3: Map page with the routes layer
+### Task 3: Map page with the routes layer — DONE (see Findings)
 
 - Client component `app/components/TransitMap.tsx`, maplibre-gl + CSS, OpenFreeMap liberty, centre (-123.1, 49.25) zoom 10.
 - Line layer from `routes.geojson` coloured by `color`, thicker SkyTrain. Use `promoteId: "routeId"` on the source. Clean up on unmount. Update metadata in `layout.tsx`.
@@ -230,3 +230,17 @@ docs/PLAN.md
 - Feature `id` is the routeId **string**. MapLibre feature-state needs numeric ids, so use `promoteId: "routeId"` on the source (Task 3, future goal 2).
 - Build: under 1 s, peak memory ~250 MB.
 - Possible later size reductions if load time matters: line simplification (Douglas-Peucker) or dropping overlapping partial variants. Not done now.
+
+### Map page (Task 3)
+
+- Files: `app/components/TransitMap.tsx` (client component), `app/components/routeLayers.ts` (source/layer definitions), `app/components/DataNotice.tsx` (footer), `lib/attribution.ts` (`TRANSLINK_NOTICE`).
+- MapLibre is imported dynamically inside `useEffect`, so it never runs during server rendering; no `next/dynamic` / `ssr: false` needed. The page itself stays a static prerendered Server Component.
+- **MapLibre v6 worker:** v6 is ESM-only (named exports, no default) and finds its web worker via `import.meta.url`. Under Turbopack that doesn't resolve to an http URL, so the map stayed blank with "Worker failed to load". Fix: `setWorkerUrl(new URL("maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href)`, which Turbopack turns into a hashed `/_next/static/media/` asset. Works in both `next build`/`start` and `next dev`.
+- MapLibre's CSS sets `position: relative` on the map container, which overrides an `absolute inset-0` class on the same element (0-height map). The container sits inside a separately positioned wrapper.
+- Layers: `routes-bus` (thin, 75% opacity) and `routes-rapid` (SkyTrain, WCE, SeaBus; thicker, on top). Source uses `promoteId: "routeId"`.
+- Layer position: `routeLayerBeforeId()` inserts routes before the first label layer that follows the basemap's last non-label layer. In the liberty style that's above roads, bridges, 3D buildings and boundaries, and below water/POI/street/place labels. (The first version used the first symbol layer, which in liberty is a one-way-arrow layer between roads and bridges, so bridges drew over the routes.)
+- Layout: `body` is a full-viewport flex column; the page fills the space above the `DataNotice` footer, so the map, its controls and future popups can't overlap the notice. Notice is `zinc-50` on `zinc-900` (well above WCAG AA), 13–14 px.
+- Basemap credit ("OpenFreeMap © OpenMapTiles Data from OpenStreetMap") comes from OpenFreeMap's TileJSON and is shown expanded (`attributionControl: { compact: false }`). Its text colour is pinned in `globals.css`, because in dark mode it inherited the light body text colour and was unreadable on MapLibre's white box.
+- Verified with headless Chrome screenshots at 1440×900 and 390×844, light and dark mode: routes render, notice visible below the map (desktop one line, phone four lines), basemap credit readable. Only console messages are warnings from OpenFreeMap's style (US highway shield filters), not from this app.
+- Gotcha: a Turbopack build once reused a stale CSS cache and dropped a `globals.css` change. `rm -rf .next` before `npm run build` fixed it. If a CSS change doesn't show up, clear `.next`.
+- `public/gtfs/routes.geojson` (4 MB) is served uncompressed by `next start`; a CDN or reverse proxy in front should gzip it (447 KB). Revisit with deployment (Task 9).

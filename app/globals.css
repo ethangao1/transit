@@ -24,3 +24,8 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* The basemap credit sits on a light box; don't inherit the dark-mode body text colour. */
+.maplibregl-ctrl-attrib {
+  color: rgb(0 0 0 / 0.75);
+}
