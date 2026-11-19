@@ -1,0 +1,200 @@
+# TransLink Live Map: Plan and Specification
+
+This is the project's living spec. Update it as decisions are made or findings come in.
+
+## Problem Statement
+
+Build a Next.js app that shows every TransLink route on a map, plus live vehicle positions. Each vehicle shows its route number, destination (headsign), vehicle info and delay. Route shapes come from the static GTFS in `/google_transit`. Live data comes from two GTFS-realtime feeds.
+
+## Requirements
+
+- Draw all routes for all modes (bus, SkyTrain, SeaBus, West Coast Express), with an on/off toggle per mode.
+- HandyDART (route_type 715, on-demand) is excluded from the map and the whole project. The build drops the route and its trips (`EXCLUDED_ROUTE_TYPES` in `scripts/gtfs/routes.ts`).
+- Show live vehicles. Clicking one opens a popup with route number, headsign, vehicle ID or label, delay, and how long ago the position was reported.
+- Get delay from the trip-updates feed and match it to the position feed by trip_id:
+  - Positions: `https://gtfsapi.translink.ca/v3/gtfsposition?apikey=[TRANSLINK_API_KEY]`
+  - Trip updates: `https://gtfsapi.translink.ca/v3/gtfsrealtime?apikey=[TRANSLINK_API_KEY]`
+- Turn the static GTFS into compact files with a script (`npm run gtfs:build`) that stays in the repo, so it can be rerun when TransLink publishes new data.
+- For now, clients poll a Next.js route handler every ~15 s. The API key stays on the server. A separate push server will replace polling later, so the fetch-and-merge logic must be plain, framework-independent modules.
+- Basemap: OpenFreeMap (`https://tiles.openfreemap.org/styles/liberty`, no key).
+- Tests: Vitest unit tests only. No Playwright for now.
+- The value of `TRANSLINK_API_KEY` is never printed, logged or committed. `.env*` is gitignored.
+
+## Future Goals (not in scope now, but don't block them)
+
+1. Bus stops with their live upcoming arrivals.
+2. Routes coloured by actual current frequency.
+3. The actual route (shape) each vehicle is following.
+4. Interpolated and extrapolated vehicle positions, possibly using averages from past data.
+5. A "Time Machine" to view schedules and vehicle positions at a different time.
+
+Design choices that keep these possible without building them now:
+
+- `lib/gtfs/*` and `lib/realtime/*` must not import from `next`. They are plain TypeScript the future push server can import directly. Next-specific code (route handler, `'use cache'`) lives only in `app/`.
+- `trips.json` includes `shapeId` and `serviceId` from the start. Goal 3 needs `shapeId`; goal 5 needs `serviceId` together with `calendar.txt`.
+- Vehicle records carry `tripId`, `shapeId`, `timestamp` and `bearing` (goals 3 and 4).
+- Route GeoJSON features use `routeId` as the feature `id`, so goal 2 can colour routes with MapLibre feature-state without rebuilding the file.
+- The build script is split into separate stages (routes, trips, shapes), so stages for stops and stop_times (goals 1 and 5) can be added later without rewriting it.
+- The merge step keeps trip updates indexed by trip_id in its own function (`indexTripUpdates`), so per-stop arrivals in goal 1 can reuse it.
+- Not done now: saving realtime history (needed by goals 4 and 5). Designed when those goals start.
+
+## Background
+
+- `/google_transit/*.txt` files are CSVs. Some fields may be quoted, so `csv-parse` is used instead of splitting on commas.
+- Columns:
+  - `routes.txt`: route_id, agency_id, route_short_name, route_long_name, route_desc, route_type, route_url, route_color, route_text_color. Most bus routes have an empty `route_color`. RapidBus (R1–R6), the 99 B-Line and SkyTrain lines have colours. Bus short names are zero-padded (e.g. `002`). SkyTrain routes have an empty short name and use the long name (e.g. "Expo Line").
+  - `trips.txt`: route_id, service_id, trip_id, trip_headsign, trip_short_name, direction_id, block_id, shape_id, wheelchair_accessible, bikes_allowed.
+  - `shapes.txt`: shape_id, shape_pt_lat, shape_pt_lon, shape_pt_sequence, shape_dist_traveled. Sequence numbers have gaps and must be sorted as numbers.
+  - `feed_info.txt`: feed_version `26SEP_20261113`, valid 20260907–20270103. Copied into output metadata.
+- `stop_times.txt` isn't needed yet; delay comes from the realtime feed.
+- GTFS-realtime (https://gtfs.org/documentation/realtime/reference/): both feeds are protobuf `FeedMessage`s, decoded with `gtfs-realtime-bindings`. 64-bit fields decode as `Long` objects; convert with `Number()`.
+  - Delay can be set per stop (`StopTimeUpdate.arrival/departure.delay`) or per trip (`TripUpdate.delay`, experimental). Stop-level wins.
+  - Some feeds send only absolute `time`. Task 4 checks which format TransLink uses. If only `time`, stop and ask.
+- Next 16.4 with `cacheComponents: true`: a GET route handler can call a helper marked `'use cache'` with a short `cacheLife`, so all clients share one upstream fetch per window. `'use cache'` must go in a helper, not the handler body. Check the exact `cacheLife` API in `node_modules/next/dist/docs/` before Task 6.
+- `maplibre-gl` ^6.19.0 is installed. Check its bundled types before Task 3.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Offline["npm run gtfs:build (rerun on new GTFS)"]
+    GT["google_transit/*.txt"] --> S["scripts/build-gtfs.ts"]
+    S --> RG["public/gtfs/routes.geojson"]
+    S --> LK["data/gtfs/routes.json + trips.json + meta.json"]
+  end
+  subgraph Server["Next.js server"]
+    API["GET /api/vehicles"] --> C["getVehicles() 'use cache' ~15s"]
+    C --> F["lib/realtime/fetchFeeds"]
+    F --> TL1["/v3/gtfsposition"]
+    F --> TL2["/v3/gtfsrealtime"]
+    C --> M["lib/realtime/merge"]
+    LK --> M
+  end
+  subgraph Browser
+    MAP["MapLibre + OpenFreeMap"] --> RG
+    MAP -- "poll 15s" --> API
+  end
+```
+
+### Directory structure (target)
+
+```
+scripts/
+  build-gtfs.ts            # entry: reads files, runs stages, writes outputs (input/output dirs as args)
+  fetch-feed-sample.ts     # Task 4
+  gtfs/
+    csv.ts                 # csv-parse wrapper (header row → objects)
+    routes.ts              # parseRoutes, routeTypeToMode, normalizeShortName
+    trips.ts               # parseTrips
+    build.ts               # buildGtfs(inputDir, outputDir): runs stages
+    shapes.ts              # Task 2
+lib/
+  gtfs/types.ts            # shared types (Mode, RouteInfo, TripInfo, ...)
+  gtfs/lookups.ts          # Task 5: load data/gtfs/*.json once per process
+  realtime/fetchFeeds.ts   # Task 4
+  realtime/merge.ts        # Task 5
+app/
+  api/vehicles/route.ts    # Task 6
+  components/TransitMap.tsx  # Task 3+
+data/gtfs/                 # generated, committed, server-only
+public/gtfs/               # generated, committed, served to the browser
+tests/
+  fixtures/gtfs/           # tiny CSV fixtures
+  fixtures/realtime/       # saved .pb samples (Task 4)
+docs/PLAN.md
+```
+
+### Data formats
+
+- `Mode` = `"bus" | "skytrain" | "rail" | "ferry" | "other"`. route_type mapping: 3→bus, 1→skytrain, 2→rail, 4→ferry, anything else→other. The build logs actual route_type counts.
+- `data/gtfs/routes.json`: `Record<routeId, { routeId, shortName, longName, mode, color, textColor }>`.
+  - `shortName` has leading zeros removed (`002` → `2`, `R5` stays). Empty → `longName`.
+  - Default colours when `route_color` is empty: bus `#4a90d9`, skytrain `#0033a0`, rail `#7b2d8e`, ferry `#00838f`, other `#666666`. Default text colour `#ffffff`. Colours are `#`-prefixed.
+- `data/gtfs/trips.json`: `Record<tripId, { routeId, headsign, directionId, shapeId, serviceId }>`. If too large, consider a compact/columnar format (report size first).
+- `data/gtfs/meta.json`: `{ feedVersion, feedStartDate, feedEndDate, builtAt }`.
+- `public/gtfs/routes.geojson` (Task 2): FeatureCollection, one MultiLineString per route. Feature `id` = routeId. Properties `{ routeId, shortName, longName, mode, color }`. Coordinates `[lon, lat]`, 5 decimals, duplicate shapes removed.
+- Vehicle record (Task 5): `{ id, label, lat, lon, bearing, tripId, routeId, routeShortName, mode, headsign, shapeId, delaySec: number|null, timestamp }`. API returns `{ generatedAt, vehicles }`.
+
+### Delay selection (Task 5)
+
+1. Find the trip update for the vehicle's trip_id.
+2. Take the first StopTimeUpdate with `stop_sequence >= vehicle.current_stop_sequence`; use its `arrival.delay`, then `departure.delay`.
+3. Otherwise use `TripUpdate.delay`.
+4. Otherwise `null`.
+
+### Error handling
+
+- Missing API key → 500 with a clear message.
+- TransLink failure → 502. Error responses never contain the key.
+- Failed poll → browser keeps last vehicles, marked stale.
+- Unknown trip_id → vehicle still shown, using realtime route_id plus whatever static route info exists.
+
+## Task Breakdown
+
+### Task 1: Set up Vitest and build the route and trip lookups — DONE (see Findings)
+
+- `npm run gtfs:build` writes `data/gtfs/routes.json`, `trips.json`, `meta.json`.
+- Dev deps `vitest`, `tsx`, `csv-parse`; scripts `test`, `gtfs:build`; `vitest.config.mts`.
+- HandyDART route and trips are excluded.
+- Pure functions in `scripts/gtfs/`; shared types in `lib/gtfs/types.ts`.
+- Build logs route counts per mode and route_type, trip count, output sizes.
+- Tests: mode mapping, short names, default colours, quoted CSV fields, trip fields, end-to-end build on fixtures.
+
+### Task 2: Build the route shapes GeoJSON
+
+- Stream `shapes.txt`, group by shape_id, sort by `shape_pt_sequence` numerically.
+- Collect each route's unique shape_ids from trips; MultiLineString per route, `id` = routeId, 5-decimal coordinates. Log file size.
+- Tests: ordering with gaps/out-of-order, dedup, `[lon, lat]`, properties and id.
+
+### Task 3: Map page with the routes layer
+
+- Client component `app/components/TransitMap.tsx`, maplibre-gl + CSS, OpenFreeMap liberty, centre (-123.1, 49.25) zoom 10.
+- Line layer from `routes.geojson` coloured by `color`, thicker SkyTrain. Clean up on unmount. Update metadata in `layout.tsx`.
+- Read bundled Next docs on client components under `cacheComponents` first. Manual browser check.
+
+### Task 4: Fetch and decode the realtime feeds, and save a sample
+
+- `lib/realtime/fetchFeeds.ts` with pure `decodeFeed(bytes)`; `npm run feed:sample` writes `tests/fixtures/realtime/positions.pb` and `tripupdates.pb` (load `.env` via Node `--env-file`).
+- Add `gtfs-realtime-bindings`. Never log the key. Record which delay fields TransLink sends here; if only `time`, stop and ask.
+- Tests: decode fixtures, >0 vehicles and trip updates, required fields present.
+
+### Task 5: Merge logic and delay selection
+
+- `lib/realtime/merge.ts`: `indexTripUpdates`, `buildVehicles(positions, tripUpdates, lookups)`; `lib/gtfs/lookups.ts` loads JSON once per process.
+- Tests: stop-level delay, trip-level fallback, `null`, negative delay, unknown trip, missing position, real fixtures.
+
+### Task 6: `/api/vehicles` route handler with shared caching
+
+- `app/api/vehicles/route.ts` returning `{ generatedAt, vehicles }` via `'use cache'` helper `getVehicles()` (~15 s `cacheLife`). Feeds fetched in parallel. 500 missing key, 502 upstream failure.
+- Tests: status mapping with `fetchFeeds` mocked; manual curl check of shared `generatedAt`.
+
+### Task 7: Live vehicles on the map
+
+- `useVehicles` hook: 15 s polling, pause when hidden, keep last good data, `lastUpdated`, `stale`.
+- GeoJSON source updated with `setData`; circle layer by mode; route labels at higher zoom; popup on click; status badge.
+- Pure `formatDelay`: within ±60 s "On time", else "N min late"/"N min early", `null` "No data".
+- Tests: `formatDelay`, vehicles-to-GeoJSON.
+
+### Task 8: Per-mode toggles and README
+
+- Checkboxes per mode present in the data; `setFilter` on route and vehicle layers, no re-fetch.
+- README setup steps (`.env`, `gtfs:build`, `feed:sample`, `test`).
+- Tests: filter-expression builder.
+
+## Findings
+
+### Setup (Task 1)
+
+- Node v24.22.1, npm 12.2.1.
+- `@types/node` raised from `^20` to `^24` so Vitest 5 installs (matches the Node version in use).
+- npm blocked install scripts for `esbuild` (postinstall) and `fsevents`. Neither is needed: esbuild's platform binary installs as an optional dependency and works (verified with `tsx` and a direct `esbuild.transformSync`). `fsevents` only speeds up file watching on macOS, which `vitest run` doesn't use.
+- Vitest config is `vitest.config.mts` (the package isn't `"type": "module"`; `.mts` avoids Vite's CommonJS warning).
+- Tests use `import.meta.dirname` for fixture paths.
+
+### GTFS data (feed 26SEP_20261113)
+
+- CSV files use CRLF line endings and contain no quoted fields (the parser handles both anyway).
+- Included routes: 237 (bus 232, skytrain 3, rail 1 = West Coast Express `WCE`, ferry 1 = SeaBus). Excluded: `HD` (HandyDART, route_type 715). No other route_types appear.
+- Trips: 63,082 kept, 1 dropped (HandyDART). Every kept trip has a shape_id and a direction_id.
+- Outputs: `routes.json` 31 KB, `trips.json` 7.3 MB, `meta.json` 121 B. Build peak memory ~170 MB; parsing in memory is fine, streaming not needed for trips.
+- `trips.json` is larger than `trips.txt` (4.2 MB) because each record repeats its keys. It's server-only, so it's left as is. A columnar format could shrink it if the push server needs a smaller footprint.

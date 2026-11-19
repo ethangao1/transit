@@ -1,0 +1,8 @@
+route_id,agency_id,route_short_name,route_long_name,route_desc,route_type,route_url,route_color,route_text_color
+6612,TL,002,Macdonald,,3,https://example.com/2,,
+6641,TL,099,Broadway B-Line,,3,https://example.com/99,d04110,FFFFFF
+37807,TL,R5,Hastings St,,3,https://example.com/R5,008522,FFFFFF
+30053,TL,,Expo Line,,1,https://example.com/expo,0033a0,FFFFFF
+6770,TL,WCE,West Coast Express,,2,https://example.com/wce,87189d,
+6771,TL,,SeaBus,,4,https://example.com/seabus,746661,
+HD,HD,HD,HandyDART,,715,,,

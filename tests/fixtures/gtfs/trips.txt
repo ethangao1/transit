@@ -1,0 +1,6 @@
+route_id,service_id,trip_id,trip_headsign,trip_short_name,direction_id,block_id,shape_id,wheelchair_accessible,bikes_allowed
+6612,1,15440288,2 Macdonald/To Burrard Station,,0,2199431,321154,0,1
+6612,2,15440300,"2 Macdonald, To Downtown",,1,2199432,321155,0,1
+6641,1,15500001,99 UBC B-Line,,0,2200001,330001,1,1
+30053,3,16000001,Expo Line To King George,,,,340001,1,1
+HD,1,HD1,HandyDART,,0,,,0,0
