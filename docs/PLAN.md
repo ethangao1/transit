@@ -140,7 +140,7 @@ docs/PLAN.md
 - Build logs route counts per mode and route_type, trip count, output sizes.
 - Tests: mode mapping, short names, default colours, quoted CSV fields, trip fields, end-to-end build on fixtures.
 
-### Task 2: Build the route shapes GeoJSON
+### Task 2: Build the route shapes GeoJSON — DONE (see Findings)
 
 - Stream `shapes.txt`, group by shape_id, sort by `shape_pt_sequence` numerically.
 - Collect each route's unique shape_ids from trips; MultiLineString per route, `id` = routeId, 5-decimal coordinates. Log file size.
@@ -198,3 +198,14 @@ docs/PLAN.md
 - Trips: 63,082 kept, 1 dropped (HandyDART). Every kept trip has a shape_id and a direction_id.
 - Outputs: `routes.json` 31 KB, `trips.json` 7.3 MB, `meta.json` 121 B. Build peak memory ~170 MB; parsing in memory is fine, streaming not needed for trips.
 - `trips.json` is larger than `trips.txt` (4.2 MB) because each record repeats its keys. It's server-only, so it's left as is. A columnar format could shrink it if the push server needs a smaller footprint.
+
+### Route shapes (Task 2)
+
+- `buildGtfs` now takes `{ inputDir, dataDir, publicDir, builtAt }`. CLI: `npm run gtfs:build [-- <inputDir> <dataDir> <publicDir>]`.
+- `shapes.txt` is streamed (csv-parse stream API); only shapes used by kept trips are collected. Consecutive points that round to the same 5-decimal position are dropped.
+- 1,068 shapes used; 89 merged because another shape on the same route had identical geometry. Reversed or partial variants are kept as separate lines (e.g. Expo Line has 23, 99 B-Line has 8).
+- All 237 routes have geometry. 979 lines, 190,635 points. Bounds lon -123.42 to -122.30, lat 49.00 to 49.47.
+- `public/gtfs/routes.geojson`: 4.0 MB raw, 447 KB gzipped. Features are ordered bus → ferry → rail → skytrain so rail draws on top by default.
+- Feature `id` is the routeId **string**. MapLibre feature-state needs numeric ids, so use `promoteId: "routeId"` on the source (Task 3, future goal 2).
+- Build: under 1 s, peak memory ~250 MB.
+- Possible later size reductions if load time matters: line simplification (Douglas-Peucker) or dropping overlapping partial variants. Not done now.

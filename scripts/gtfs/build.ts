@@ -3,7 +3,18 @@ import path from "node:path";
 import type { FeedMeta, Mode } from "../../lib/gtfs/types";
 import { parseCsv } from "./csv";
 import { parseRoutes } from "./routes";
+import { buildRoutesGeoJson, collectShapes, streamCsvRows } from "./shapes";
 import { parseTrips } from "./trips";
+
+export interface BuildOptions {
+  /** Folder with the GTFS .txt files. */
+  inputDir: string;
+  /** Server-only outputs (routes.json, trips.json, meta.json). */
+  dataDir: string;
+  /** Browser-served outputs (routes.geojson). */
+  publicDir: string;
+  builtAt?: Date;
+}
 
 export interface BuildResult {
   routeCount: number;
@@ -12,6 +23,10 @@ export interface BuildResult {
   excludedRouteIds: string[];
   tripCount: number;
   skippedTripCount: number;
+  shapeCount: number;
+  routeFeatureCount: number;
+  routesWithoutShapes: string[];
+  duplicateShapeCount: number;
   meta: FeedMeta;
   /** Output file path -> size in bytes. */
   outputs: Record<string, number>;
@@ -29,38 +44,45 @@ function parseFeedInfo(csvText: string, builtAt: Date): FeedMeta {
 
 async function writeJson(file: string, data: unknown): Promise<number> {
   const text = JSON.stringify(data);
+  await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, text);
   return Buffer.byteLength(text);
 }
 
 /**
- * Converts the static GTFS in `inputDir` into compact lookup files in `outputDir`.
- * Stages: feed info -> routes -> trips. Later stages (shapes, stops) plug in here.
+ * Converts the static GTFS into compact files.
+ * Stages: feed info -> routes -> trips -> shapes. Later stages (stops, stop_times) plug in here.
  */
-export async function buildGtfs(
-  inputDir: string,
-  outputDir: string,
-  builtAt: Date = new Date(),
-): Promise<BuildResult> {
-  const read = (name: string) => readFile(path.join(inputDir, name), "utf8");
+export async function buildGtfs({
+  inputDir,
+  dataDir,
+  publicDir,
+  builtAt = new Date(),
+}: BuildOptions): Promise<BuildResult> {
+  const input = (name: string) => path.join(inputDir, name);
+  const read = (name: string) => readFile(input(name), "utf8");
 
   const meta = parseFeedInfo(await read("feed_info.txt"), builtAt);
   const { routes, routeTypeCounts, excludedRouteIds } = parseRoutes(await read("routes.txt"));
   const { trips, skippedCount } = parseTrips(await read("trips.txt"), routes);
+
+  const wantedShapes = new Set(Object.values(trips).map((t) => t.shapeId).filter(Boolean));
+  const shapes = await collectShapes(streamCsvRows(input("shapes.txt")), wantedShapes);
+  const { geojson, routesWithoutShapes, duplicateShapeCount } = buildRoutesGeoJson(routes, trips, shapes);
 
   const modeCounts: Partial<Record<Mode, number>> = {};
   for (const route of Object.values(routes)) {
     modeCounts[route.mode] = (modeCounts[route.mode] ?? 0) + 1;
   }
 
-  await mkdir(outputDir, { recursive: true });
   const outputs: Record<string, number> = {};
-  for (const [name, data] of [
-    ["routes.json", routes],
-    ["trips.json", trips],
-    ["meta.json", meta],
-  ] as const) {
-    const file = path.join(outputDir, name);
+  const files: [string, unknown][] = [
+    [path.join(dataDir, "routes.json"), routes],
+    [path.join(dataDir, "trips.json"), trips],
+    [path.join(dataDir, "meta.json"), meta],
+    [path.join(publicDir, "routes.geojson"), geojson],
+  ];
+  for (const [file, data] of files) {
     outputs[file] = await writeJson(file, data);
   }
 
@@ -71,6 +93,10 @@ export async function buildGtfs(
     excludedRouteIds,
     tripCount: Object.keys(trips).length,
     skippedTripCount: skippedCount,
+    shapeCount: shapes.size,
+    routeFeatureCount: geojson.features.length,
+    routesWithoutShapes,
+    duplicateShapeCount,
     meta,
     outputs,
   };

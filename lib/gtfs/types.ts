@@ -24,6 +24,15 @@ export interface TripInfo {
   serviceId: string;
 }
 
+/** Properties of each feature in public/gtfs/routes.geojson (feature id = routeId). */
+export interface RouteFeatureProperties {
+  routeId: string;
+  shortName: string;
+  longName: string;
+  mode: Mode;
+  color: string;
+}
+
 export type RoutesById = Record<string, RouteInfo>;
 export type TripsById = Record<string, TripInfo>;
 
