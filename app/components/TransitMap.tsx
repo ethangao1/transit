@@ -83,7 +83,10 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
         attributionControl: { compact: false },
       });
       map.addControl(new NavigationControl(), "top-right");
-      popup = new Popup({ closeButton: true, maxWidth: "260px" });
+      // closeOnClick is off because MapLibre's built-in close runs after our click handler, so
+      // clicking another bus would open its popup and immediately close it. We close it ourselves
+      // on clicks that miss every vehicle (see the map "click" handler below).
+      popup = new Popup({ closeButton: true, closeOnClick: false, maxWidth: "260px" });
 
       map.on("load", () => {
         if (!map) return;
@@ -96,10 +99,17 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
         map.addSource(VEHICLES_SOURCE_ID, { type: "geojson", data: EMPTY_VEHICLES, promoteId: "id" });
         for (const layer of VEHICLE_LAYERS) map.addLayer(layer);
 
-        map.on("click", VEHICLE_LAYER_IDS.dots, (e) => {
-          const id = e.features?.[0]?.properties?.id;
-          const vehicle = vehiclesRef.current.find((v) => v.id === id);
-          if (!map || !popup || !vehicle) return;
+        // One handler for all clicks: a click on a bus switches the popup to that bus in one
+        // click, even when another bus's popup is open; a click on empty map closes it.
+        map.on("click", (e) => {
+          if (!map || !popup) return;
+          const hit = map.queryRenderedFeatures(e.point, { layers: [VEHICLE_LAYER_IDS.dots] })[0];
+          const id = hit?.properties?.id;
+          const vehicle = id === undefined ? undefined : vehiclesRef.current.find((v) => v.id === id);
+          if (!vehicle) {
+            popup.remove();
+            return;
+          }
           popup.setLngLat([vehicle.lon, vehicle.lat]).setDOMContent(vehiclePopupContent(vehicle)).addTo(map);
         });
         map.on("mouseenter", VEHICLE_LAYER_IDS.dots, () => map && (map.getCanvas().style.cursor = "pointer"));
