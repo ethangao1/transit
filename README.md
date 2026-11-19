@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# TransLink Live Map
 
-## Getting Started
+Map of every TransLink route (bus, SkyTrain, SeaBus, West Coast Express) with live bus positions,
+destinations and delays. Built with Next.js 16 and MapLibre. Full plan and findings: [`docs/PLAN.md`](docs/PLAN.md).
 
-First, run the development server:
+## Required notice — do not remove
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+TransLink's data terms require this text to be **prominently displayed**, word for word:
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+> Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+It lives in `lib/attribution.ts` (`TRANSLINK_NOTICE`, checked by a unit test) and is shown in the
+footer on every page by `app/layout.tsx`. Don't reword it, hide it, or let other UI cover it. The
+basemap credit (OpenFreeMap / OpenMapTiles / OpenStreetMap) must stay visible too.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Setup
 
-## Learn More
+Requirements: **Node.js 24.22.3 or later** (required by `gtfs-realtime-bindings`).
 
-To learn more about Next.js, take a look at the following resources:
+1. `npm install`
+2. Create `.env` with your TransLink API key (never commit it; `.env*` is gitignored):
+   ```
+   TRANSLINK_API_KEY=your-key-here
+   ```
+3. `npm run dev` and open http://localhost:3000
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The generated static data (`data/gtfs/`, `public/gtfs/`) is committed, so a fresh clone runs
+without the raw GTFS feed.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Scripts
 
-## Deploy on Vercel
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server |
+| `npm run build` / `npm start` | Production build / server |
+| `npm test` | Vitest unit tests |
+| `npm run lint` | ESLint |
+| `npm run gtfs:build` | Rebuild `data/gtfs/*.json` and `public/gtfs/routes.geojson` from `google_transit/` |
+| `npm run feed:sample` | Save a live sample of both realtime feeds to `tests/fixtures/realtime/` and print which fields they contain |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Updating the static GTFS
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+TransLink publishes a new static GTFS every few weeks. Unzip it into `google_transit/` (gitignored,
+not for redistribution), then run `npm run gtfs:build` and commit the regenerated files.
+HandyDART (route_type 715) is excluded on purpose.
+
+## How it works
+
+- `scripts/gtfs/` turns the static GTFS into compact lookups (server) and route shapes (browser).
+- `lib/realtime/` fetches and decodes the GTFS-realtime position and trip-update feeds and merges
+  them with the static lookups. It has no Next.js imports, so a future push server can reuse it.
+- `app/api/vehicles` serves merged vehicles, cached server-side for 15 s so all clients share one
+  pair of TransLink requests. The API key never reaches the browser.
+- `app/components/TransitMap.tsx` draws routes and vehicles and polls `/api/vehicles` every 15 s.

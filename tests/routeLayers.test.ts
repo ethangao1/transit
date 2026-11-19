@@ -3,9 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   ROUTE_LAYER_IDS,
   ROUTE_LAYERS,
+  ROUTE_TIER_FILTERS,
   routeLayerBeforeId,
   selectedRoutesFilter,
+  tierFilterForModes,
 } from "../app/components/routeLayers";
+import { vehicleFilterForModes } from "../app/components/vehicleLayers";
 import type { Mode } from "../lib/gtfs/types";
 
 const layer = (id: string, type: string) => ({ id, type });
@@ -74,8 +77,46 @@ describe("route layer tiers", () => {
     }
   });
 
+  it("tierFilterForModes hides routes whose mode is off and keeps the tier split", () => {
+    const tier = (id: string) => ROUTE_TIER_FILTERS.find(([layerId]) => layerId === id)![1];
+    const matches = (filter: FilterSpecification, f: (typeof routes)[keyof typeof routes]) =>
+      featureFilter(filter, "layers[x].filter").filter({ zoom: 12 }, f);
+
+    const noBus = tierFilterForModes(tier(ROUTE_LAYER_IDS.bus), ["skytrain", "ferry", "rail"]);
+    expect(matches(noBus, routes.regularBus)).toBe(false);
+    const busOnly = tierFilterForModes(tier(ROUTE_LAYER_IDS.bus), ["bus"]);
+    expect(matches(busOnly, routes.regularBus)).toBe(true);
+    expect(matches(busOnly, routes.rapidBus)).toBe(false); // still its own tier
+    expect(matches(tierFilterForModes(tier(ROUTE_LAYER_IDS.skytrainFerry), ["ferry"]), routes.skytrain)).toBe(false);
+    expect(matches(tierFilterForModes(tier(ROUTE_LAYER_IDS.skytrainFerry), ["ferry"]), routes.seabus)).toBe(true);
+    expect(matches(tierFilterForModes(tier(ROUTE_LAYER_IDS.rail), []), routes.wce)).toBe(false);
+  });
+
+  it("tierFilterForModes(null) returns the base filter unchanged", () => {
+    for (const [, base] of ROUTE_TIER_FILTERS) expect(tierFilterForModes(base, null)).toBe(base);
+    expect(ROUTE_TIER_FILTERS.map(([id]) => id)).not.toContain(ROUTE_LAYER_IDS.selected);
+  });
+
   it("selectedRoutesFilter matches only the given route ids", () => {
     expect(layersFor(routes.regularBus, ["6612"])).toContain(ROUTE_LAYER_IDS.selected);
     expect(layersFor(routes.skytrain, ["6612"])).not.toContain(ROUTE_LAYER_IDS.selected);
+  });
+});
+
+describe("vehicleFilterForModes", () => {
+  const point = (mode: string) => ({ type: "Point" as const, properties: { mode } });
+  const matches = (filter: FilterSpecification, mode: string) =>
+    featureFilter(filter, "layers[v].filter").filter({ zoom: 12 }, point(mode));
+
+  it("returns null (no filter) when all modes are shown", () => {
+    expect(vehicleFilterForModes(null)).toBeNull();
+  });
+
+  it("hides vehicles of hidden modes but always shows unknown-route vehicles", () => {
+    const filter = vehicleFilterForModes(["skytrain"])!;
+    expect(matches(filter, "bus")).toBe(false);
+    expect(matches(filter, "skytrain")).toBe(true);
+    expect(matches(filter, "unknown")).toBe(true);
+    expect(matches(vehicleFilterForModes([])!, "bus")).toBe(false);
   });
 });

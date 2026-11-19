@@ -198,7 +198,13 @@ docs/PLAN.md
 - Pure `formatDelay`: within ±60 s "On time", else "N min late"/"N min early", `null` "No data".
 - Tests: `formatDelay`, vehicles-to-GeoJSON.
 
-### Task 8: Per-mode toggles and README
+### Task 8: Per-mode toggles and README — DONE (minimal UI, not visually tested per AGENTS.md)
+
+- `app/page.tsx` imports `data/gtfs/routes.json` on the server and passes only the list of modes present to `TransitMap` (route data isn't in client bundles).
+- `ModePanel` checkboxes; toggling calls `setFilter` on the four route tier layers (`tierFilterForModes`) and both vehicle layers (`vehicleFilterForModes`). No re-fetch.
+- The selected-route layer is not mode-filtered, so a future selection stays visible when its mode is off. Revisit when selection is built.
+- Vehicles whose route isn't in the static data ("unknown") are always shown.
+- Panel sits inside the map area (bottom-left), which ends above the footer, so it can't cover the TransLink notice.
 
 - Checkboxes per mode present in the data; `setFilter` on route and vehicle layers, no re-fetch.
 - README setup steps (`.env`, `gtfs:build`, `feed:sample`, `test`). Note the TransLink notice requirement in the README so it isn't removed.

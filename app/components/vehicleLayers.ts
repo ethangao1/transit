@@ -1,5 +1,5 @@
 import type { Feature, FeatureCollection, Point } from "geojson";
-import type { CircleLayerSpecification, SymbolLayerSpecification } from "maplibre-gl";
+import type { CircleLayerSpecification, FilterSpecification, SymbolLayerSpecification } from "maplibre-gl";
 import type { Mode } from "@/lib/gtfs/types";
 import type { Vehicle } from "@/lib/realtime/types";
 
@@ -33,6 +33,15 @@ export function vehiclesToGeoJson(vehicles: readonly Vehicle[]): FeatureCollecti
 }
 
 export const EMPTY_VEHICLES = vehiclesToGeoJson([]);
+
+/**
+ * Vehicle filter when only `visibleModes` are shown (null = all). Vehicles whose route isn't in
+ * the static data ("unknown" mode) stay visible, since no toggle covers them.
+ */
+export function vehicleFilterForModes(visibleModes: readonly Mode[] | null): FilterSpecification | null {
+  if (visibleModes === null) return null;
+  return ["any", ["==", ["get", "mode"], "unknown"], ["in", ["get", "mode"], ["literal", [...visibleModes]]]];
+}
 
 /** Vehicle layers, bottom to top. Added after everything else, so they draw over routes and labels. */
 export const VEHICLE_LAYERS: (CircleLayerSpecification | SymbolLayerSpecification)[] = [

@@ -5,10 +5,26 @@ import type { GeoJSONSource, Map as MapLibreMap, Popup as MapLibrePopup } from "
 import { useEffect, useRef, useState } from "react";
 import { formatAge, formatDelay } from "@/lib/realtime/format";
 import type { Vehicle } from "@/lib/realtime/types";
-import { ROUTE_LAYERS, ROUTES_SOURCE_ID, ROUTES_URL, routeLayerBeforeId } from "./routeLayers";
+import type { Mode } from "@/lib/gtfs/types";
+import ModePanel from "./ModePanel";
+import {
+  ROUTE_LAYERS,
+  ROUTE_TIER_FILTERS,
+  ROUTES_SOURCE_ID,
+  ROUTES_URL,
+  routeLayerBeforeId,
+  tierFilterForModes,
+} from "./routeLayers";
 import StatusBadge from "./StatusBadge";
 import { useVehicles } from "./useVehicles";
-import { EMPTY_VEHICLES, VEHICLE_LAYER_IDS, VEHICLE_LAYERS, VEHICLES_SOURCE_ID, vehiclesToGeoJson } from "./vehicleLayers";
+import {
+  EMPTY_VEHICLES,
+  VEHICLE_LAYER_IDS,
+  VEHICLE_LAYERS,
+  VEHICLES_SOURCE_ID,
+  vehicleFilterForModes,
+  vehiclesToGeoJson,
+} from "./vehicleLayers";
 
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const VANCOUVER: [number, number] = [-123.1, 49.25];
@@ -35,13 +51,14 @@ function vehiclePopupContent(v: Vehicle): HTMLElement {
 }
 
 /** Full-size MapLibre map with every TransLink route and live vehicles. Fills its parent. */
-export default function TransitMap() {
+export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
   const { vehicles, lastUpdated, error } = useVehicles();
   // Latest vehicles for the click handler, without re-binding it every poll.
   const vehiclesRef = useRef<Vehicle[]>(vehicles);
+  const [visibleModes, setVisibleModes] = useState<ReadonlySet<Mode>>(() => new Set(modes));
 
   useEffect(() => {
     const container = containerRef.current;
@@ -108,11 +125,30 @@ export default function TransitMap() {
     mapRef.current?.getSource<GeoJSONSource>(VEHICLES_SOURCE_ID)?.setData(vehiclesToGeoJson(vehicles));
   }, [vehicles, mapReady]);
 
+  // Show or hide modes by filtering the existing layers; no data is re-fetched.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map) return;
+    const shown = modes.every((m) => visibleModes.has(m)) ? null : [...visibleModes];
+    for (const [layerId, base] of ROUTE_TIER_FILTERS) map.setFilter(layerId, tierFilterForModes(base, shown));
+    const vehicleFilter = vehicleFilterForModes(shown);
+    for (const layer of VEHICLE_LAYERS) map.setFilter(layer.id, vehicleFilter);
+  }, [visibleModes, modes, mapReady]);
+
+  const toggleMode = (mode: Mode) =>
+    setVisibleModes((prev) => {
+      const next = new Set(prev);
+      if (next.has(mode)) next.delete(mode);
+      else next.add(mode);
+      return next;
+    });
+
   // MapLibre's CSS forces `position: relative` on the map container, so the wrapper does the sizing.
   return (
     <div className="absolute inset-0">
       <div ref={containerRef} className="h-full w-full" aria-label="Map of TransLink routes and vehicles" />
       <StatusBadge vehicleCount={vehicles.length} lastUpdated={lastUpdated} error={error} />
+      <ModePanel modes={modes} visible={visibleModes} onToggle={toggleMode} />
     </div>
   );
 }
