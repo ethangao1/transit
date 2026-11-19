@@ -8,9 +8,11 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "gtfs:build": "tsx scripts/build-gtfs.ts"
+    "gtfs:build": "tsx scripts/build-gtfs.ts",
+    "feed:sample": "tsx --env-file=.env scripts/fetch-feed-sample.ts"
   },
   "dependencies": {
+    "gtfs-realtime-bindings": "^3.0.0",
     "maplibre-gl": "^6.19.0",
     "next": "16.4.6",
     "react": "19.3.0",

@@ -127,10 +127,11 @@ docs/PLAN.md
 
 ### Delay selection (Task 5)
 
-1. Find the trip update for the vehicle's trip_id.
-2. Take the first StopTimeUpdate with `stop_sequence >= vehicle.current_stop_sequence`; use its `arrival.delay`, then `departure.delay`.
-3. Otherwise use `TripUpdate.delay`.
-4. Otherwise `null`.
+1. Find the trip update for the vehicle: match on trip_id **and** vehicle id when the update names a vehicle (one trip_id can have two updates for two vehicles); otherwise trip_id alone.
+2. If the trip is CANCELED, delay is `null`.
+3. Take the first StopTimeUpdate with `stop_sequence >= vehicle.current_stop_sequence` that has a delay (SKIPPED stops have no arrival/departure, so skip them); use its `arrival.delay`, then `departure.delay`.
+4. Otherwise use `TripUpdate.delay` (TransLink doesn't currently send it; kept for spec compliance).
+5. Otherwise `null`.
 
 ### Error handling
 
@@ -164,7 +165,7 @@ docs/PLAN.md
 - Test: a Vitest unit test asserts `TRANSLINK_NOTICE` equals the required text exactly. Manual check: the notice is visible on load at desktop and phone widths, and no popup or panel covers it.
 - Read bundled Next docs on client components under `cacheComponents` first. Manual browser check.
 
-### Task 4: Fetch and decode the realtime feeds, and save a sample
+### Task 4: Fetch and decode the realtime feeds, and save a sample — DONE (see Findings)
 
 - `lib/realtime/fetchFeeds.ts` with pure `decodeFeed(bytes)`; `npm run feed:sample` writes `tests/fixtures/realtime/positions.pb` and `tripupdates.pb` (load `.env` via Node `--env-file`).
 - Add `gtfs-realtime-bindings`. Never log the key. Record which delay fields TransLink sends here; if only `time`, stop and ask.
@@ -244,3 +245,21 @@ docs/PLAN.md
 - Verified with headless Chrome screenshots at 1440×900 and 390×844, light and dark mode: routes render, notice visible below the map (desktop one line, phone four lines), basemap credit readable. Only console messages are warnings from OpenFreeMap's style (US highway shield filters), not from this app.
 - Gotcha: a Turbopack build once reused a stale CSS cache and dropped a `globals.css` change. `rm -rf .next` before `npm run build` fixed it. If a CSS change doesn't show up, clear `.next`.
 - `public/gtfs/routes.geojson` (4 MB) is served uncompressed by `next start`; a CDN or reverse proxy in front should gzip it (447 KB). Revisit with deployment (Task 9).
+
+### Realtime feeds (Task 4)
+
+- **Node 24.22.3 or later is required** (`gtfs-realtime-bindings` 3.0.0 `engines`; November 2026 Node security release). Installed via nvm; npm is now 11.19.1. Shells that still put 24.22.1 first on PATH need `nvm use 24.22.3` or a restart.
+- Files: `lib/realtime/fetchFeeds.ts` (`decodeFeed`, `fetchFeedBytes`, `fetchFeed`, `fetchFeeds`, `getApiKey`, `MissingApiKeyError`, `FeedFetchError`), `lib/realtime/summarize.ts` (`toNum`, `summarizeFeeds`: counts which fields are populated), `scripts/fetch-feed-sample.ts`.
+- `npm run feed:sample` loads `.env` with `tsx --env-file=.env`, saves `tests/fixtures/realtime/{positions,tripupdates}.pb`, and prints the field summary. Error messages never include the request URL or key; fetches time out after 10 s.
+- Sample taken 2026-11-18 (~708 vehicles, 614 trip updates; 64 KB and 561 KB):
+  - **Delay: TransLink sends both `delay` and `time`** on stop-level arrival and departure. No trip-level `TripUpdate.delay`, no `TripUpdate.timestamp`. No need for `stop_times.txt`.
+  - **Only buses** appear in the position feed (708 bus, 0 SkyTrain/SeaBus/WCE). Mode toggles will only affect vehicles for buses; rail and ferry show routes only.
+  - **No `bearing` or `speed`** on any vehicle. Vehicle records keep `bearing: null`; direction would have to be derived from consecutive positions (future goal 4).
+  - Every vehicle has trip_id, route_id, vehicle id, label (same as id), timestamp, current_stop_sequence and stop_id. All 708 trip_ids are in the static `trips.json`, and route_ids match.
+  - 603 of 708 vehicles have a matching trip update; every one of those has a stop update at or after its current stop sequence.
+  - Position age: median 25 s, max ~10 min. The UI should show staleness per vehicle.
+  - 161 vehicles are at stop sequence 1 (waiting at the first stop), and they tend to show as early.
+  - Delay among moving vehicles: p10 −166 s, median +22 s, p90 +234 s.
+  - 8 trips are CANCELED (all their stops SKIPPED); 306 stop updates are SKIPPED with no arrival/departure.
+  - One trip_id had two trip updates for two different vehicles, hence matching on vehicle id too (see Delay selection).
+- Fixtures are a snapshot of live data (vehicle ids and positions). They're committed for tests; refresh with `npm run feed:sample`.
