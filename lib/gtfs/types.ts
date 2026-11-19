@@ -11,6 +11,8 @@ export interface RouteInfo {
   mode: Mode;
   /** "#rrggbb" */
   color: string;
+  /** True when routes.txt gives a route_color (e.g. RapidBus, 99 B-Line); false when `color` is our default. */
+  hasCustomColor: boolean;
   /** "#rrggbb" */
   textColor: string;
 }
@@ -31,6 +33,7 @@ export interface RouteFeatureProperties {
   longName: string;
   mode: Mode;
   color: string;
+  hasCustomColor: boolean;
 }
 
 export type RoutesById = Record<string, RouteInfo>;

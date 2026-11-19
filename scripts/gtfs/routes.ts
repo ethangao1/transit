@@ -73,6 +73,7 @@ export function parseRoutes(csvText: string | Buffer): ParsedRoutes {
       longName: longName.trim(),
       mode,
       color: normalizeColor(row.route_color ?? "", DEFAULT_COLORS[mode]),
+      hasCustomColor: (row.route_color ?? "").trim() !== "",
       textColor: normalizeColor(row.route_text_color ?? "", DEFAULT_TEXT_COLOR),
     };
     routes[route.routeId] = route;

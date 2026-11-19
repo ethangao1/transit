@@ -75,6 +75,7 @@ describe("buildGtfs (end to end on fixtures)", () => {
       longName: "Macdonald",
       mode: "bus",
       color: "#4a90d9",
+      hasCustomColor: false,
     });
     expect(route2.geometry.coordinates).toEqual([
       [

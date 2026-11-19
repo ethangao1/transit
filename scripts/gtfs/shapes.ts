@@ -125,6 +125,7 @@ export function buildRoutesGeoJson(
         longName: route.longName,
         mode: route.mode,
         color: route.color,
+        hasCustomColor: route.hasCustomColor,
       },
       geometry: { type: "MultiLineString", coordinates: lines },
     });

@@ -90,12 +90,13 @@ describe("parseRoutes", () => {
       longName: "Macdonald",
       mode: "bus",
       color: DEFAULT_COLORS.bus,
+      hasCustomColor: false,
       textColor: "#ffffff",
     });
   });
 
   it("keeps given colours", () => {
-    expect(routes["6641"]).toMatchObject({ shortName: "99", color: "#d04110", textColor: "#ffffff" });
+    expect(routes["6641"]).toMatchObject({ shortName: "99", color: "#d04110", hasCustomColor: true, textColor: "#ffffff" });
     expect(routes["37807"]).toMatchObject({ shortName: "R5", color: "#008522" });
   });
 
