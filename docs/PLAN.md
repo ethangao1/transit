@@ -176,7 +176,13 @@ docs/PLAN.md
 - `lib/realtime/merge.ts`: `indexTripUpdates`, `buildVehicles(positions, tripUpdates, lookups)`; `lib/gtfs/lookups.ts` loads JSON once per process.
 - Tests: stop-level delay, trip-level fallback, `null`, negative delay, unknown trip, missing position, real fixtures.
 
-### Task 6: `/api/vehicles` route handler with shared caching
+### Task 6: `/api/vehicles` route handler with shared caching — DONE
+
+- `lib/realtime/loadVehicles.ts` (framework-free): fetch + merge, returns `{ ok, data }` or `{ ok: false, kind }` instead of throwing, so errors survive `'use cache'` serialization. `vehiclesResultToResponse` maps kinds to 200 / 500 (missing key, internal) / 502 (upstream), `Cache-Control: no-store`.
+- `app/api/vehicles/getVehicles.ts`: `'use cache'` + `cacheLife({ stale: 15, revalidate: 15, expire: 60 })`. `expire` under 5 minutes keeps it out of build-time prerendering (route shows as `ƒ` Dynamic), so builds never call TransLink. Errors are cached for the same window, so an outage doesn't multiply upstream requests.
+- Verified with `next start`: two requests 5 s apart returned the same `generatedAt` (2nd in ~8 ms); after 15 s fresh data. Response has no key.
+- Response also includes `feedTimestamp` (position feed header, epoch s). `generatedAt` is epoch ms.
+- Deployment note: `getLookups()` reads `data/gtfs/*.json` from `process.cwd()` at runtime; standalone/serverless output may need `outputFileTracingIncludes` for `data/gtfs` (Task 9).
 
 - `app/api/vehicles/route.ts` returning `{ generatedAt, vehicles }` via `'use cache'` helper `getVehicles()` (~15 s `cacheLife`). Feeds fetched in parallel. 500 missing key, 502 upstream failure.
 - Tests: status mapping with `fetchFeeds` mocked; manual curl check of shared `generatedAt`.
