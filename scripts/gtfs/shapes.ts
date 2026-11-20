@@ -24,6 +24,54 @@ export function streamCsvRows(file: string): AsyncIterable<CsvRow> {
   );
 }
 
+export interface ShapePoint {
+  seq: number;
+  lon: number;
+  lat: number;
+  /** shape_dist_traveled, or null when empty. */
+  dist: number | null;
+}
+
+/** Raw shape points per shape_id, sorted by shape_pt_sequence (numeric). Only `wanted` shapes, when given. */
+export async function collectShapePoints(
+  rows: Iterable<CsvRow> | AsyncIterable<CsvRow>,
+  wanted?: ReadonlySet<string>,
+): Promise<Map<string, ShapePoint[]>> {
+  const points = new Map<string, ShapePoint[]>();
+  for await (const row of rows) {
+    const id = row.shape_id;
+    if (wanted && !wanted.has(id)) continue;
+    const lat = Number(row.shape_pt_lat);
+    const lon = Number(row.shape_pt_lon);
+    const seq = Number(row.shape_pt_sequence);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(seq)) continue;
+    const rawDist = (row.shape_dist_traveled ?? "").trim();
+    const dist = rawDist === "" ? null : Number(rawDist);
+    let list = points.get(id);
+    if (!list) points.set(id, (list = []));
+    list.push({ seq, lon, lat, dist: Number.isFinite(dist) ? dist : null });
+  }
+  for (const list of points.values()) list.sort((a, b) => a.seq - b.seq);
+  return points;
+}
+
+/**
+ * Sorted points → rounded `[lon, lat]` line. Consecutive points that round to the same
+ * position are dropped (the first one's distance is kept).
+ */
+export function pointsToLine(points: readonly ShapePoint[]): { coords: Position[]; dists: (number | null)[] } {
+  const coords: Position[] = [];
+  const dists: (number | null)[] = [];
+  for (const p of points) {
+    const pos: Position = [roundCoord(p.lon), roundCoord(p.lat)];
+    const prev = coords[coords.length - 1];
+    if (prev && prev[0] === pos[0] && prev[1] === pos[1]) continue;
+    coords.push(pos);
+    dists.push(p.dist);
+  }
+  return { coords, dists };
+}
+
 /**
  * Groups shape points by shape_id, ordered by shape_pt_sequence (numeric).
  * Coordinates are `[lon, lat]`, rounded; consecutive points that round to the same
@@ -33,31 +81,15 @@ export async function collectShapes(
   rows: Iterable<CsvRow> | AsyncIterable<CsvRow>,
   wanted?: ReadonlySet<string>,
 ): Promise<ShapesById> {
-  const points = new Map<string, { seq: number; lon: number; lat: number }[]>();
+  return shapesFromPoints(await collectShapePoints(rows, wanted));
+}
 
-  for await (const row of rows) {
-    const id = row.shape_id;
-    if (wanted && !wanted.has(id)) continue;
-    const lat = Number(row.shape_pt_lat);
-    const lon = Number(row.shape_pt_lon);
-    const seq = Number(row.shape_pt_sequence);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(seq)) continue;
-    let list = points.get(id);
-    if (!list) points.set(id, (list = []));
-    list.push({ seq, lon, lat });
-  }
-
+/** Lines with at least 2 distinct points. */
+export function shapesFromPoints(points: Map<string, ShapePoint[]>): ShapesById {
   const shapes: ShapesById = new Map();
   for (const [id, list] of points) {
-    list.sort((a, b) => a.seq - b.seq);
-    const line: Position[] = [];
-    for (const p of list) {
-      const pos: Position = [roundCoord(p.lon), roundCoord(p.lat)];
-      const prev = line[line.length - 1];
-      if (prev && prev[0] === pos[0] && prev[1] === pos[1]) continue;
-      line.push(pos);
-    }
-    if (line.length >= 2) shapes.set(id, line);
+    const { coords } = pointsToLine(list);
+    if (coords.length >= 2) shapes.set(id, coords);
   }
   return shapes;
 }

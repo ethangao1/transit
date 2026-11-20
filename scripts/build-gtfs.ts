@@ -31,9 +31,21 @@ async function main() {
   if (result.routesWithoutShapes.length > 0) {
     console.log(`  routes with no shape: ${result.routesWithoutShapes.join(", ")}`);
   }
+  const s = result.schedule;
+  console.log(
+    `Schedule (SkyTrain, WCE, SeaBus): ${s.tripCount} trips, ${s.stopTimeCount} stop times, ` +
+      `${s.stopCount} stops, ${s.serviceCount} services`,
+  );
+  console.log(
+    `  stop distances projected for ${s.projectedTripCount} trips; ${s.computedShapeCount} shapes without ` +
+      `usable shape_dist_traveled; ${s.untimedStopTimeCount} untimed stop times dropped`,
+  );
+  if (s.skippedTrips.length > 0) {
+    console.log(`  skipped ${s.skippedTrips.length} trips (no shape or < 2 stops): ${s.skippedTrips.slice(0, 10).join(", ")}`);
+  }
   console.log("Outputs:");
   for (const [file, size] of Object.entries(result.outputs)) {
-    const gz = file.endsWith(".geojson") ? ` (gzip ${formatBytes(gzipSync(readFileSync(file)).length)})` : "";
+    const gz = file.startsWith(publicDir) ? ` (gzip ${formatBytes(gzipSync(readFileSync(file)).length)})` : "";
     console.log(`  ${file}  ${formatBytes(size)}${gz}`);
   }
 }

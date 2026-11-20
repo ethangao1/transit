@@ -1,0 +1,6 @@
+trip_id,arrival_time,departure_time,stop_id,stop_sequence,stop_headsign,pickup_type,drop_off_type,shape_dist_traveled,timepoint
+15440288, 5:05:00, 5:05:00,646,1,,0,0,,1
+15440288, 5:14:30, 5:14:30,1277,10,,0,0,0.5,0
+16000001,24:10:00,24:10:00,8001,10,,0,0,10,1
+16000001,23:50:00,23:50:00,8000,1,,0,0,,1
+16000001,24:31:00,24:32:00,8002,20,,0,0,20,1

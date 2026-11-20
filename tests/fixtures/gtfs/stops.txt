@@ -1,0 +1,8 @@
+stop_id,stop_code,stop_name,stop_desc,stop_lat,stop_lon,zone_id,stop_url,location_type,parent_station,wheelchair_boarding
+646,50646,Bus Stop A,,49.26,-123.17,BUS ZN,,0,,1
+1277,51277,Bus Stop B,,49.262,-123.165,BUS ZN,,0,,1
+8000,58000,Waterfront Station @ Platform 1,,49.285,-123.112,ZN 1,,0,99000,1
+8001,58001,Middle Station @ Platform 1,,49.24,-122.98,ZN 2,,0,99001,1
+8002,58002,King George Station @ Platform 1,,49.2,-122.85,ZN 3,,0,,1
+99000,,Waterfront Station,,49.2855,-123.1115,ZN 1,,1,,1
+99001,,Middle Station,,49.24,-122.98,ZN 2,,1,,1

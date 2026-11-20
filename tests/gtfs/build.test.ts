@@ -35,7 +35,7 @@ describe("buildGtfs (end to end on fixtures)", () => {
     expect(result.shapeCount).toBe(4); // unused shape 999999 is skipped
     expect(result.routeFeatureCount).toBe(3);
     expect(result.routesWithoutShapes.sort()).toEqual(["37807", "6770", "6771"]);
-    expect(Object.keys(result.outputs)).toHaveLength(4);
+    expect(Object.keys(result.outputs)).toHaveLength(5);
   });
 
   it("writes routes.json", async () => {
@@ -63,6 +63,38 @@ describe("buildGtfs (end to end on fixtures)", () => {
       feedEndDate: "20270103",
       builtAt: "2026-11-18T12:00:00.000Z",
     });
+  });
+
+  it("writes schedule.json for SkyTrain/WCE/SeaBus trips only", async () => {
+    const schedule = await readJson(path.join(publicDir, "schedule.json"));
+    expect(schedule.timezone).toBe("America/Vancouver");
+    expect(schedule.feedVersion).toBe("TEST_VERSION");
+    expect(schedule.trips).toEqual([
+      {
+        id: "16000001",
+        routeId: "30053",
+        serviceId: "3",
+        headsign: "Expo Line To King George",
+        shapeId: "340001",
+        stops: [0, 1, 2],
+        // 23:50, 24:10, 24:31 (dep 24:32): sorted by stop_sequence, past midnight kept.
+        arr: [85800, 87000, 88260],
+        dep: [85800, 87000, 88320],
+        dists: [0, 10, 20],
+      },
+    ]);
+    expect(schedule.stops.map((s: { name: string }) => s.name)).toEqual([
+      "Waterfront Station",
+      "Middle Station",
+      "King George Station @ Platform 1",
+    ]);
+    expect(schedule.services).toEqual({
+      "3": { days: "0000001", start: "20260907", end: "20270103", added: ["20261225"], removed: ["20261226"] },
+    });
+    expect(Object.keys(schedule.routes)).toEqual(["30053"]);
+    expect(schedule.routes["30053"]).toEqual({ shortName: "Expo Line", longName: "Expo Line", mode: "skytrain", color: "#0033a0" });
+    expect(schedule.shapes["340001"].dists).toEqual([0, 20]);
+    expect(result.schedule).toMatchObject({ tripCount: 1, stopTimeCount: 3, projectedTripCount: 0, skippedTrips: [] });
   });
 
   it("writes routes.geojson to the public dir", async () => {
