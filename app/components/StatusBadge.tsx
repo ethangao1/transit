@@ -7,10 +7,12 @@ interface Props {
   vehicleCount: number;
   lastUpdated: number | null;
   error: string | null;
+  /** Set when the SkyTrain/WCE/SeaBus schedule failed to load. */
+  scheduleError?: string | null;
 }
 
 /** Minimal status line: vehicle count, last update time, stale/error warning. */
-export default function StatusBadge({ vehicleCount, lastUpdated, error }: Props) {
+export default function StatusBadge({ vehicleCount, lastUpdated, error, scheduleError }: Props) {
   // Re-render periodically so "stale" appears even when no new data arrives. Starts as null:
   // reading the clock during prerendering isn't allowed, and there's no data to judge yet.
   const [now, setNow] = useState<number | null>(null);
@@ -30,6 +32,7 @@ export default function StatusBadge({ vehicleCount, lastUpdated, error }: Props)
       {time ? `${vehicleCount} vehicles · updated ${time}` : "Loading vehicles…"}
       {lastUpdated && stale && <span className="ml-1 font-semibold text-red-700">(stale)</span>}
       {error && <div className="text-red-700">Update failed: {error}</div>}
+      {scheduleError && <div className="text-red-700">Train schedule unavailable: {scheduleError}</div>}
     </div>
   );
 }

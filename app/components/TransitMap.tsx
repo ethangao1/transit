@@ -2,11 +2,12 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, Map as MapLibreMap, Popup as MapLibrePopup } from "maplibre-gl";
-import { useEffect, useRef, useState } from "react";
-import { formatAge, formatDelay } from "@/lib/realtime/format";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Vehicle } from "@/lib/realtime/types";
 import type { Mode } from "@/lib/gtfs/types";
+import type { ScheduledVehicle } from "@/lib/schedule/positions";
 import ModePanel from "./ModePanel";
+import { scheduledPopupRows, vehiclePopupRows, type PopupRow } from "./popupRows";
 import {
   ROUTE_LAYERS,
   ROUTE_TIER_FILTERS,
@@ -15,7 +16,18 @@ import {
   routeLayerBeforeId,
   tierFilterForModes,
 } from "./routeLayers";
+import {
+  EMPTY_SCHEDULED,
+  SCHEDULED_ICON_ID,
+  SCHEDULED_ICON_PIXEL_RATIO,
+  SCHEDULED_LAYER_IDS,
+  SCHEDULED_LAYERS,
+  SCHEDULED_SOURCE_ID,
+  scheduledToGeoJson,
+  scheduledVehicleIcon,
+} from "./scheduledLayers";
 import StatusBadge from "./StatusBadge";
+import { useScheduledVehicles } from "./useScheduledVehicles";
 import { useVehicles } from "./useVehicles";
 import {
   EMPTY_VEHICLES,
@@ -30,16 +42,9 @@ const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
 const VANCOUVER: [number, number] = [-123.1, 49.25];
 
 /** Popup body built from text nodes, so feed values can't inject HTML. */
-function vehiclePopupContent(v: Vehicle): HTMLElement {
+function popupContent(rows: PopupRow[]): HTMLElement {
   const root = document.createElement("div");
   root.className = "text-xs text-zinc-900";
-  const rows: [string, string][] = [
-    ["Route", v.routeShortName ?? v.routeId ?? "Unknown"],
-    ["To", v.headsign ?? "Unknown"],
-    ["Vehicle", v.label],
-    ["Delay", v.canceled ? "Trip cancelled" : formatDelay(v.delaySec)],
-    ["Position", formatAge(v.timestamp)],
-  ];
   for (const [label, value] of rows) {
     const row = document.createElement("div");
     const strong = document.createElement("strong");
@@ -58,6 +63,18 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
   const { vehicles, lastUpdated, error } = useVehicles();
   // Latest vehicles for the click handler, without re-binding it every poll.
   const vehiclesRef = useRef<Vehicle[]>(vehicles);
+  // Scheduled vehicles (SkyTrain, WCE, SeaBus) update every ~150 ms straight into the map source,
+  // without React state; the ref keeps the latest list for the click handler.
+  const scheduledRef = useRef<ScheduledVehicle[]>([]);
+  const onScheduledUpdate = useCallback((list: ScheduledVehicle[]) => {
+    scheduledRef.current = list;
+    mapRef.current?.getSource<GeoJSONSource>(SCHEDULED_SOURCE_ID)?.setData(scheduledToGeoJson(list));
+  }, []);
+  const schedule = useScheduledVehicles(onScheduledUpdate);
+  const timezoneRef = useRef<string | null>(null);
+  useEffect(() => {
+    timezoneRef.current = schedule.timezone;
+  }, [schedule.timezone]);
   const [visibleModes, setVisibleModes] = useState<ReadonlySet<Mode>>(() => new Set(modes));
 
   useEffect(() => {
@@ -95,25 +112,41 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
         const beforeId = routeLayerBeforeId(map.getStyle().layers);
         for (const layer of ROUTE_LAYERS) map.addLayer(layer, beforeId);
 
-        // Vehicles go on top of everything, including labels.
+        // Vehicles go on top of everything, including labels: scheduled ones first, buses above them.
+        map.addImage(SCHEDULED_ICON_ID, scheduledVehicleIcon(), {
+          sdf: true,
+          pixelRatio: SCHEDULED_ICON_PIXEL_RATIO,
+        });
+        map.addSource(SCHEDULED_SOURCE_ID, { type: "geojson", data: EMPTY_SCHEDULED, promoteId: "id" });
+        for (const layer of SCHEDULED_LAYERS) map.addLayer(layer);
         map.addSource(VEHICLES_SOURCE_ID, { type: "geojson", data: EMPTY_VEHICLES, promoteId: "id" });
         for (const layer of VEHICLE_LAYERS) map.addLayer(layer);
 
-        // One handler for all clicks: a click on a bus switches the popup to that bus in one
-        // click, even when another bus's popup is open; a click on empty map closes it.
+        // One handler for all clicks: a click on a vehicle switches the popup to it in one click,
+        // even when another popup is open; a click on empty map closes it. Buses are checked first
+        // because they draw on top. A train's popup stays where it was clicked.
         map.on("click", (e) => {
           if (!map || !popup) return;
-          const hit = map.queryRenderedFeatures(e.point, { layers: [VEHICLE_LAYER_IDS.dots] })[0];
-          const id = hit?.properties?.id;
-          const vehicle = id === undefined ? undefined : vehiclesRef.current.find((v) => v.id === id);
-          if (!vehicle) {
-            popup.remove();
+          const idAt = (layer: string) => map!.queryRenderedFeatures(e.point, { layers: [layer] })[0]?.properties?.id;
+          const busId = idAt(VEHICLE_LAYER_IDS.dots);
+          const bus = busId === undefined ? undefined : vehiclesRef.current.find((v) => v.id === busId);
+          if (bus) {
+            popup.setLngLat([bus.lon, bus.lat]).setDOMContent(popupContent(vehiclePopupRows(bus))).addTo(map);
             return;
           }
-          popup.setLngLat([vehicle.lon, vehicle.lat]).setDOMContent(vehiclePopupContent(vehicle)).addTo(map);
+          const trainId = idAt(SCHEDULED_LAYER_IDS.icons);
+          const train = trainId === undefined ? undefined : scheduledRef.current.find((v) => v.id === trainId);
+          const tz = timezoneRef.current;
+          if (train && tz) {
+            popup.setLngLat([train.lon, train.lat]).setDOMContent(popupContent(scheduledPopupRows(train, tz))).addTo(map);
+            return;
+          }
+          popup.remove();
         });
-        map.on("mouseenter", VEHICLE_LAYER_IDS.dots, () => map && (map.getCanvas().style.cursor = "pointer"));
-        map.on("mouseleave", VEHICLE_LAYER_IDS.dots, () => map && (map.getCanvas().style.cursor = ""));
+        for (const layerId of [VEHICLE_LAYER_IDS.dots, SCHEDULED_LAYER_IDS.icons]) {
+          map.on("mouseenter", layerId, () => map && (map.getCanvas().style.cursor = "pointer"));
+          map.on("mouseleave", layerId, () => map && (map.getCanvas().style.cursor = ""));
+        }
 
         mapRef.current = map;
         setMapReady(true);
@@ -142,7 +175,7 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
     const shown = modes.every((m) => visibleModes.has(m)) ? null : [...visibleModes];
     for (const [layerId, base] of ROUTE_TIER_FILTERS) map.setFilter(layerId, tierFilterForModes(base, shown));
     const vehicleFilter = vehicleFilterForModes(shown);
-    for (const layer of VEHICLE_LAYERS) map.setFilter(layer.id, vehicleFilter);
+    for (const layer of [...VEHICLE_LAYERS, ...SCHEDULED_LAYERS]) map.setFilter(layer.id, vehicleFilter);
   }, [visibleModes, modes, mapReady]);
 
   const toggleMode = (mode: Mode) =>
@@ -157,7 +190,12 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
   return (
     <div className="absolute inset-0">
       <div ref={containerRef} className="h-full w-full" aria-label="Map of TransLink routes and vehicles" />
-      <StatusBadge vehicleCount={vehicles.length} lastUpdated={lastUpdated} error={error} />
+      <StatusBadge
+        vehicleCount={vehicles.length}
+        lastUpdated={lastUpdated}
+        error={error}
+        scheduleError={schedule.error}
+      />
       <ModePanel modes={modes} visible={visibleModes} onToggle={toggleMode} />
     </div>
   );

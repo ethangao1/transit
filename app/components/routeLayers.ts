@@ -103,8 +103,8 @@ function lineLayer(
 export const ROUTE_LAYERS: LineLayerSpecification[] = [
   lineLayer(ROUTE_LAYER_IDS.bus, TIER_FILTERS.bus, widthByZoom(1.2, 4), 0.75),
   lineLayer(ROUTE_LAYER_IDS.busCustom, TIER_FILTERS.busCustom, widthByZoom(2, 5.5), 0.9),
-  lineLayer(ROUTE_LAYER_IDS.rail, TIER_FILTERS.rail, widthByZoom(3.5, 8), 0.95),
-  lineLayer(ROUTE_LAYER_IDS.skytrainFerry, TIER_FILTERS.skytrainFerry, widthByZoom(3.5, 8), 0.95),
+  lineLayer(ROUTE_LAYER_IDS.rail, TIER_FILTERS.rail, widthByZoom(2.8, 6.4), 0.95),
+  lineLayer(ROUTE_LAYER_IDS.skytrainFerry, TIER_FILTERS.skytrainFerry, widthByZoom(2.8, 6.4), 0.95),
   // Selection isn't implemented yet: this layer starts empty. To select routes later, call
   // map.setFilter(ROUTE_LAYER_IDS.selected, selectedRoutesFilter(ids)) and adjust its paint.
   lineLayer(ROUTE_LAYER_IDS.selected, selectedRoutesFilter([]), widthByZoom(4, 9), 1),
