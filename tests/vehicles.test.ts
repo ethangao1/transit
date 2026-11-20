@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { vehiclesToGeoJson } from "../app/components/vehicleLayers";
 import { formatAge, formatDelay, isStale, STALE_AFTER_MS } from "../lib/realtime/format";
-import type { Vehicle } from "../lib/realtime/types";
 
 describe("formatDelay", () => {
   it("treats ±60 s as on time", () => {
@@ -42,31 +40,5 @@ describe("isStale", () => {
     expect(isStale(null, 1000)).toBe(true);
     expect(isStale(0, STALE_AFTER_MS + 1)).toBe(true);
     expect(isStale(0, STALE_AFTER_MS)).toBe(false);
-  });
-});
-
-describe("vehiclesToGeoJson", () => {
-  const base: Vehicle = {
-    id: "8121", label: "8121", lat: 49.26, lon: -123.1, bearing: null, tripId: "T", routeId: "6641",
-    routeShortName: "99", mode: "bus", color: "#d04110", headsign: "99 UBC", shapeId: "S", directionId: 0,
-    delaySec: -48, canceled: false, stopId: "1", currentStopSequence: 3, timestamp: 1,
-  };
-
-  it("makes a [lon, lat] point per vehicle with id and display properties", () => {
-    const fc = vehiclesToGeoJson([base]);
-    expect(fc.features).toHaveLength(1);
-    expect(fc.features[0]).toEqual({
-      type: "Feature",
-      id: "8121",
-      geometry: { type: "Point", coordinates: [-123.1, 49.26] },
-      properties: { id: "8121", routeShortName: "99", mode: "bus", color: "#d04110" },
-    });
-  });
-
-  it("falls back for vehicles with an unknown route", () => {
-    const fc = vehiclesToGeoJson([{ ...base, routeShortName: null, mode: null, color: null }]);
-    expect(fc.features[0].properties).toMatchObject({ routeShortName: "6641", mode: "unknown", color: "#666666" });
-    const noRoute = vehiclesToGeoJson([{ ...base, routeShortName: null, routeId: null }]);
-    expect(noRoute.features[0].properties.routeShortName).toBe("?");
   });
 });

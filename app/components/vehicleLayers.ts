@@ -3,6 +3,9 @@ import type { CircleLayerSpecification, FilterSpecification, SymbolLayerSpecific
 import type { Mode } from "@/lib/gtfs/types";
 import type { Vehicle } from "@/lib/realtime/types";
 
+/** Zoom at which bus and train route labels appear. */
+export const VEHICLE_LABEL_MIN_ZOOM = 12;
+
 export const VEHICLES_SOURCE_ID = "vehicles";
 
 export const VEHICLE_LAYER_IDS = { dots: "vehicles-dots", labels: "vehicles-labels" } as const;
@@ -14,7 +17,35 @@ export interface VehicleFeatureProperties {
   color: string;
 }
 
-const FALLBACK_COLOR = "#666666";
+const FALLBACK_COLOR = "#888888";
+const DELAY_15_COLOR = "#FF0000";
+const DELAY_10_COLOR = "#FF8000";
+const DELAY_5_COLOR = "#FFE000";
+const DELAY_2_COLOR = "#90B000";
+const ON_TIME_COLOR = "#00C560";
+const EARLY_COLOR = "#0080FF";
+
+function delayColor(vehicle: Vehicle): string {
+  if (vehicle.delaySec == null) {
+    return FALLBACK_COLOR;
+  }
+  if (vehicle.delaySec >= 15 * 60) {
+    return DELAY_15_COLOR;
+  }
+  if (vehicle.delaySec >= 10 * 60) {
+    return DELAY_10_COLOR;
+  }
+  if (vehicle.delaySec >= 300) {
+    return DELAY_5_COLOR;
+  }
+  if (vehicle.delaySec >= 120) {
+    return DELAY_2_COLOR;
+  }
+  if (vehicle.delaySec <= -120) {
+    return EARLY_COLOR;
+  }
+  return ON_TIME_COLOR;
+}
 
 /** Vehicles as GeoJSON points. Full details stay in the Vehicle list (looked up by id on click). */
 export function vehiclesToGeoJson(vehicles: readonly Vehicle[]): FeatureCollection<Point, VehicleFeatureProperties> {
@@ -26,7 +57,7 @@ export function vehiclesToGeoJson(vehicles: readonly Vehicle[]): FeatureCollecti
       id: v.id,
       routeShortName: v.routeShortName ?? v.routeId ?? "?",
       mode: v.mode ?? "unknown",
-      color: v.color ?? FALLBACK_COLOR,
+      color: delayColor(v),
     },
   }));
   return { type: "FeatureCollection", features };
@@ -52,7 +83,7 @@ export const VEHICLE_LAYERS: (CircleLayerSpecification | SymbolLayerSpecificatio
     paint: {
       "circle-color": ["get", "color"],
       "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 14, 7, 17, 10],
-      "circle-stroke-color": "#ffffff",
+      "circle-stroke-color": "#000000",
       "circle-stroke-width": 1.5,
     },
   },
@@ -60,7 +91,7 @@ export const VEHICLE_LAYERS: (CircleLayerSpecification | SymbolLayerSpecificatio
     id: VEHICLE_LAYER_IDS.labels,
     type: "symbol",
     source: VEHICLES_SOURCE_ID,
-    minzoom: 13,
+    minzoom: VEHICLE_LABEL_MIN_ZOOM,
     layout: {
       "text-field": ["get", "routeShortName"],
       // Must be a font the basemap's glyph server has (OpenFreeMap liberty uses Noto Sans).
