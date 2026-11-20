@@ -386,3 +386,5 @@ TTC:
 - If subways have no realtime, display them the same way as vancouver skytrain. If they do, display them like buses but with the square train-like icon.
 - Restructure the current google_transit folder to be something with a better name, and organized by transit agency.
 - The project should be set up so new transit systems/data can be added with little change in code.
+
+Detailed plan (requirements with the user's answers, design, Tasks 1–8): [`notes/planning/multi-agency.md`](../notes/planning/multi-agency.md).
