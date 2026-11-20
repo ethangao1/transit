@@ -1,7 +1,8 @@
 # TransLink Live Map
 
 Map of every TransLink route (bus, SkyTrain, SeaBus, West Coast Express) with live bus positions,
-destinations and delays. Built with Next.js 16 and MapLibre. Full plan and findings: [`docs/PLAN.md`](docs/PLAN.md).
+destinations and delays. SkyTrain, SeaBus and West Coast Express have no realtime data, so their
+vehicles are shown at their scheduled positions. Built with Next.js 16 and MapLibre. Full plan and findings: [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Required notice — do not remove
 
@@ -35,7 +36,8 @@ without the raw GTFS feed.
 | `npm run build` / `npm start` | Production build / server |
 | `npm test` | Vitest unit tests |
 | `npm run lint` | ESLint |
-| `npm run gtfs:build` | Rebuild `data/gtfs/*.json` and `public/gtfs/routes.geojson` from `google_transit/` |
+| `npm run gtfs:build` | Rebuild `data/gtfs/*.json`, `public/gtfs/routes.geojson` and `public/gtfs/schedule.json` from `google_transit/` |
+| `npm run schedule:now [-- <ISO time or epoch ms>]` | Print how many scheduled vehicles (SkyTrain, WCE, SeaBus) run per line now, or at the given time |
 | `npm run feed:sample` | Save a live sample of both realtime feeds to `tests/fixtures/realtime/` and print which fields they contain |
 
 ## Updating the static GTFS
@@ -52,3 +54,7 @@ HandyDART (route_type 715) is excluded on purpose.
 - `app/api/vehicles` serves merged vehicles, cached server-side for 15 s so all clients share one
   pair of TransLink requests. The API key never reaches the browser.
 - `app/components/TransitMap.tsx` draws routes and vehicles and polls `/api/vehicles` every 15 s.
+- Scheduled vehicles: the build writes `public/gtfs/schedule.json` (stop times of SkyTrain, WCE and
+  SeaBus trips). The browser loads it once and `lib/schedule/` computes each running trip's position
+  about 7 times a second, interpolated along its shape (`lib/geo/alongShape.ts`). They're drawn as
+  rectangles in their route colour, rotated along the track; buses are circles coloured by delay.

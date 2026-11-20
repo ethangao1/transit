@@ -30,6 +30,8 @@ Build a Next.js app that shows every TransLink route on a map, plus live vehicle
   - Normal readable size and contrast: no tiny grey text, and it must pass WCAG AA contrast.
   - The map's own basemap attribution (OpenFreeMap / © OpenStreetMap contributors) is a separate requirement and stays visible as well.
 
+- **Scheduled vehicles** (Tasks 10–15): SkyTrain, West Coast Express and SeaBus have no realtime data. Show them on the map at their scheduled positions, moving smoothly, as rectangles rotated along the track and filled with their route's GTFS colour (the normal route-colour path, no special cases; SeaBus is `#746661`). Buses keep delay-coloured circles. The popup shows line, headsign, "Scheduled (no live data)" and the next stop with its scheduled time.
+
 ## Future Goals (not in scope now, but don't block them)
 
 1. Bus stops with their live upcoming arrivals.
@@ -37,6 +39,12 @@ Build a Next.js app that shows every TransLink route on a map, plus live vehicle
 3. The actual route (shape) each vehicle is following.
 4. Interpolated and extrapolated vehicle positions, possibly using averages from past data.
 5. A "Time Machine" to view schedules and vehicle positions at a different time.
+6. Every vehicle's popup (buses included) shows its next few stops with times. Scheduled vehicles show one next stop today; the next-stop code is kept separate so it can be extended to several stops and to buses.
+7. Many more transit agencies, possibly in many more cities. Avoid hard-coding TransLink beyond the feed URLs, attribution and data paths, so these can later become per-agency config.
+8. Clicking a vehicle highlights its route (uses the existing `routes-selected` layer; ideally the vehicle's own shape, see goal 3).
+9. Calculate where along its route each vehicle is (distance along the shape), for possible data analysis. `lib/geo/alongShape.ts` is the starting point: it already maps distance → position; the reverse (position → distance, by projecting onto the shape) is the missing piece.
+10. Research a way to show smooth movement for realtime vehicles such as buses (e.g. animate between reported positions along the shape, or extrapolate from schedule and delay). Reuse `pointAtDistance` from the scheduled-vehicle work.
+11. Extract schedules for all modes (not only those without realtime), for goals 1, 5 and 6. The schedule build stage selects trips with one constant (`SCHEDULED_MODES`); an all-modes build will likely need a split or more compact file and should be server-side or loaded per route.
 
 Design choices that keep these possible without building them now:
 
@@ -56,7 +64,7 @@ Design choices that keep these possible without building them now:
   - `trips.txt`: route_id, service_id, trip_id, trip_headsign, trip_short_name, direction_id, block_id, shape_id, wheelchair_accessible, bikes_allowed.
   - `shapes.txt`: shape_id, shape_pt_lat, shape_pt_lon, shape_pt_sequence, shape_dist_traveled. Sequence numbers have gaps and must be sorted as numbers.
   - `feed_info.txt`: feed_version `26SEP_20261113`, valid 20260907–20270103. Copied into output metadata.
-- `stop_times.txt` isn't needed yet; delay comes from the realtime feed.
+- `stop_times.txt`: delay comes from the realtime feed, so it's only read for scheduled modes (SkyTrain, WCE, SeaBus).
 - GTFS-realtime (https://gtfs.org/documentation/realtime/reference/): both feeds are protobuf `FeedMessage`s, decoded with `gtfs-realtime-bindings`. 64-bit fields decode as `Long` objects; convert with `Number()`.
   - Delay can be set per stop (`StopTimeUpdate.arrival/departure.delay`) or per trip (`TripUpdate.delay`, experimental). Stop-level wins.
   - Some feeds send only absolute `time`. Task 4 checks which format TransLink uses. If only `time`, stop and ask.
@@ -70,6 +78,7 @@ flowchart LR
   subgraph Offline["npm run gtfs:build (rerun on new GTFS)"]
     GT["google_transit/*.txt"] --> S["scripts/build-gtfs.ts"]
     S --> RG["public/gtfs/routes.geojson"]
+    S --> SJ["public/gtfs/schedule.json"]
     S --> LK["data/gtfs/routes.json + trips.json + meta.json"]
   end
   subgraph Server["Next.js server"]
@@ -83,6 +92,7 @@ flowchart LR
   subgraph Browser
     MAP["MapLibre + OpenFreeMap"] --> RG
     MAP -- "poll 15s" --> API
+    MAP -- "load once, tick ~150 ms" --> SJ
   end
 ```
 
@@ -219,6 +229,74 @@ docs/PLAN.md
 - Test fixtures in `tests/fixtures/` stay committed.
 - README: explain where the GTFS comes from and how to refresh it.
 
+### Scheduled vehicles: design
+
+Decisions (with the user):
+
+- Modes: every mode with no realtime data, i.e. SkyTrain, WCE, SeaBus (`SCHEDULED_MODES` in `scripts/gtfs/schedule.ts`).
+- Colour: the route's GTFS `route_color`, as for routes. No per-mode exceptions.
+- Extraction: only trips of `SCHEDULED_MODES` for now. The format and build stage must allow an all-modes extraction later (future goal 11).
+- Positions are computed in the browser, about 4–10 times per second (throttled, not every frame), paused when the tab is hidden.
+- The "point at distance d along a shape" function is a framework-free `lib/` module, so buses can reuse it (future goal 10).
+- Popup: line, headsign, "Scheduled (no live data)", next stop name and scheduled time. Trains only for now (future goal 6).
+
+```mermaid
+flowchart LR
+  subgraph Build["npm run gtfs:build"]
+    ST["stop_times.txt (streamed, scheduled-mode trips only)"] --> SB["scripts/gtfs/schedule.ts"]
+    STOPS["stops.txt"] --> SB
+    CAL["calendar.txt + calendar_dates.txt"] --> SB
+    SH["shapes.txt (with dist)"] --> SB
+    SB --> SJ["public/gtfs/schedule.json"]
+  end
+  subgraph Browser
+    SJ --> H["useScheduledVehicles (tick ~150 ms)"]
+    H --> L["lib/schedule: active services, trip position"]
+    L --> G["lib/geo/alongShape: pointAtDistance → lon, lat, bearing"]
+    H --> SRC["'scheduled-vehicles' source → rectangle symbol layer"]
+  end
+```
+
+- `public/gtfs/schedule.json` (columnar): `timezone` (from `agency.txt`), `services` (`serviceId → { days, start, end, added[], removed[] }`), `routes` (scheduled routes only: name, mode, colour), `stops` (only stops those trips use: name, lat, lon), `shapes` (coordinates + cumulative km), `trips` (tripId, routeId, serviceId, headsign, shapeId, stop indexes, times in seconds since service-day start, distances in km).
+- Service day: a service is active on a date if the date is in `added`, or its weekday matches within `start`–`end` and it isn't in `removed`. Each tick checks today's and yesterday's service day, so trips past midnight (`25:17:00`) work. Service-day start is local noon minus 12 h in the agency timezone (GTFS rule; correct across DST).
+- Position: find the stop pair around now, interpolate distance linearly by time, `pointAtDistance(shape, d)` → `{ lon, lat, bearing }`. Active from first departure to last arrival. Vehicle id = tripId.
+- Map: separate `scheduled-vehicles` source, a symbol layer with an SDF rectangle image (`icon-color` from route colour, `icon-rotate` from bearing, rotation aligned to the map), and a label layer at high zoom. Added below the bus layers so buses stay on top and clickable.
+
+### Task 10: Build stage for the schedule file — DONE
+
+- `npm run gtfs:build` also writes `public/gtfs/schedule.json` for trips of `SCHEDULED_MODES`.
+- `scripts/gtfs/schedule.ts`: `parseGtfsTime` (`" 5:12:00"` → 18720, `"25:17:00"` → 91020), calendar parsing (only services those trips use), `collectStopTimes` (stream, keep wanted trips, sort by `stop_sequence` numerically), `buildSchedule`.
+- `collectShapes` can also keep `shape_dist_traveled` (first point's distance kept when rounding drops a duplicate; haversine if missing). Empty first-stop distance = 0.
+- Log trip and stop-time counts, missing distances, file size (raw and gzip). Target under ~300 KB gzipped; if larger, stop and report before switching to a "pattern" format.
+- Tests: fixtures for stop_times/stops/calendar/calendar_dates; time parsing; only scheduled modes kept; stop order with gaps; calendar exceptions; end-to-end build.
+
+### Task 11: Service days and shape geometry in `lib/` — DONE
+
+- `lib/schedule/serviceDays.ts`: local date in a timezone, service-day start (noon − 12 h via `Intl.DateTimeFormat`), `isServiceActive`.
+- `lib/geo/alongShape.ts`: `pointAtDistance(coords, dists, d)` → lon, lat, segment bearing; clamps; binary search.
+- Tests: weekday rules, added/removed dates, out-of-range dates, DST dates (8 Mar and 1 Nov 2026), clamping, mid-segment interpolation, north/east bearings.
+
+### Task 12: Scheduled vehicle positions at a time — DONE
+
+- `scheduledVehiclesAt(schedule, nowMs)` → `{ id, tripId, routeId, mode, color, label, headsign, lon, lat, bearing, nextStop }[]`. Trips indexed per service and sorted once per loaded schedule.
+- `npm run schedule:now` prints active vehicles per line now.
+- Tests: before/between/after stops, past-midnight trip via yesterday, inactive services excluded, next stop at exact departure, real `schedule.json` at a fixed weekday time (each SkyTrain line > 0 trains, inside GTFS bounds).
+
+### Task 13: Trains on the map — DONE (not visually tested per AGENTS.md)
+
+- `useScheduledVehicles` loads `/gtfs/schedule.json` once and ticks ~150 ms (paused when hidden), outside React state; `TransitMap` calls `setData` directly.
+- `scheduledLayers.ts`: `scheduledToGeoJson`, SDF rectangle drawn in code, symbol + label layers. Mode filter reuses `vehicleFilterForModes`. If the schedule fails to load, buses still work.
+- Tests: GeoJSON uses route colour and bearing; mode filter covers the scheduled layers. No visual testing.
+
+### Task 14: Popup with next stop — DONE
+
+- Click handler checks bus layer, then scheduled layer. Rows built by pure functions, rendered as text nodes. Scheduled time formatted in the agency timezone. Popup stays where clicked (doesn't follow the train).
+- Tests: rows for a train, a train with no next stop, time formatting.
+
+### Task 15: Docs — DONE
+
+- Record format, findings (sizes, missing distances, DST), README `schedule:now`.
+
 ## Findings
 
 ### Setup (Task 1)
@@ -271,7 +349,7 @@ docs/PLAN.md
 - `npm run feed:sample` loads `.env` with `tsx --env-file=.env`, saves `tests/fixtures/realtime/{positions,tripupdates}.pb`, and prints the field summary. Error messages never include the request URL or key; fetches time out after 10 s.
 - Sample taken 2026-11-18 (~708 vehicles, 614 trip updates; 64 KB and 561 KB):
   - **Delay: TransLink sends both `delay` and `time`** on stop-level arrival and departure. No trip-level `TripUpdate.delay`, no `TripUpdate.timestamp`. No need for `stop_times.txt`.
-  - **Only buses** appear in the position feed (708 bus, 0 SkyTrain/SeaBus/WCE). Mode toggles will only affect vehicles for buses; rail and ferry show routes only.
+  - **Only buses** appear in the position feed (708 bus, 0 SkyTrain/SeaBus/WCE). SkyTrain, WCE and SeaBus vehicles are therefore shown from the schedule (Tasks 10–15).
   - **No `bearing` or `speed`** on any vehicle. Vehicle records keep `bearing: null`; direction would have to be derived from consecutive positions (future goal 4).
   - Every vehicle has trip_id, route_id, vehicle id, label (same as id), timestamp, current_stop_sequence and stop_id. All 708 trip_ids are in the static `trips.json`, and route_ids match.
   - 603 of 708 vehicles have a matching trip update; every one of those has a stop update at or after its current stop sequence.
@@ -281,3 +359,30 @@ docs/PLAN.md
   - 8 trips are CANCELED (all their stops SKIPPED); 306 stop updates are SKIPPED with no arrival/departure.
   - One trip_id had two trip updates for two different vehicles, hence matching on vehicle id too (see Delay selection).
 - Fixtures are a snapshot of live data (vehicle ids and positions). They're committed for tests; refresh with `npm run feed:sample`.
+
+### Scheduled vehicles (Tasks 10–15)
+
+- Files:
+  - Build: `scripts/gtfs/schedule.ts` (`SCHEDULED_MODES`, `parseGtfsTime`, `parseCalendars`, `collectStopTimes`, `measuredShape`, `parseStops`, `buildSchedule`). `shapes.ts` now has `collectShapePoints` + `pointsToLine`, so `shapes.txt` is streamed once for both routes.geojson and the schedule.
+  - Shared, framework-free: `lib/geo/alongShape.ts` (`pointAtDistance`, `distanceAlongShape`, `haversineKm`, `bearingDeg`), `lib/schedule/{types,serviceDays,positions,format}.ts`.
+  - UI: `app/components/{scheduledLayers.ts,useScheduledVehicles.ts,popupRows.ts}`; `TransitMap.tsx` wires them in.
+  - `npm run schedule:now [-- <ISO time or epoch ms>]` prints running vehicles per line.
+- `vitest.config.mts` now has the `@/` alias, so tests can import app modules that use it at runtime.
+- **Size (feed 26SEP_20261113):** 5,843 trips (Expo 2,409, Canada 1,686, Millennium 1,292, SeaBus 434, WCE 22), 90,547 stop times, 138 stops, 10 services. `schedule.json` is 2.59 MB raw / 210 KB gzipped, under the 300 KB target, so no "pattern" format is needed. Whole build ~4.6 s, peak ~370 MB.
+- **Distances:** every scheduled shape point and stop time has `shape_dist_traveled` (km), except the first stop (empty = 0). No projection or computed distances were needed (0 trips projected, 0 shapes computed); the fallbacks exist for other feeds.
+- **Times:** none missing. SkyTrain arrival = departure (minute resolution), so trains don't dwell. WCE and SeaBus are also arrival = departure, so `dep` is omitted throughout today's file.
+- **Stops:** stop names come from the parent station (e.g. "Edmonds Station" rather than "Edmonds Station @ Platform 2"); positions are the platform's.
+- **Calendars:** most scheduled services exist only in `calendar_dates.txt` (e.g. WCE `92402`, `155601`); handled by `added`/`removed`.
+- **Timezone:** British Columbia moved to permanent UTC−7 on 8 Mar 2026 (IANA tz 2026b; Node 24.22.3 ships tz 2026e), so `America/Vancouver` no longer falls back in November. Service-day maths uses `Intl` with the agency timezone and the GTFS "noon − 12 h" rule; DST behaviour is tested with `America/Los_Angeles`. Browsers or servers with tz data older than 2026b would compute Vancouver times one hour off between November and March.
+- **Spot checks with `schedule:now`** (Wed 25 Nov 2026): 09:00 → 86 vehicles (Expo 41, Millennium 24, Canada 18, SeaBus 3); 12:30 → 54 (no SeaBus: midday sailings leave each side every 15 min and take 12 min, so 12:30 falls between the 12:16/12:17 sailings, which arrive at 12:28/12:29, and the 12:31/12:32 ones); 01:45 Fri → 7. WCE runs only in the weekday peaks (last morning arrival 08:40).
+- Map: scheduled vehicles use their own source and two symbol layers below the bus layers. The icon is an SDF rounded rectangle drawn in code (alpha 192 = edge, 32 per px, 2× pixel ratio, 12 px padding for the 3 px halo), filled with `icon-color` from the route colour and rotated with `icon-rotate` = bearing, `icon-rotation-alignment: map`. The mode toggles filter them with `vehicleFilterForModes`. Positions tick every 150 ms while the tab is visible, without React state.
+- Popup: "Route" (headsign, which already includes the line name), "Scheduled (no live data)", "Next stop: <station>" (no time) or "End of line". The popup stays where the train was clicked.
+
+### Expanding to more transit systems (current task)
+
+TTC:
+- https://bustime.ttc.ca/gtfsrt/vehicles, https://bustime.ttc.ca/gtfsrt/trips, https://bustime.ttc.ca/gtfsrt/alerts in the same GTFS form
+- Static: in google_transit -> TTC routes and schedules
+- If subways have no realtime, display them the same way as vancouver skytrain. If they do, display them like buses but with the square train-like icon.
+- Restructure the current google_transit folder to be something with a better name, and organized by transit agency.
+- The project should be set up so new transit systems/data can be added with little change in code.
