@@ -1,6 +1,6 @@
 # Multi-agency map (TransLink + TTC): plan
 
-Status: Tasks 1–3 done; Tasks 4–8 not started. Tasks 1–8 below run in order. Findings go into `docs/PLAN.md` as each task finishes.
+Status: Tasks 1–4 done; Tasks 4b–8 not started. Tasks 1–8 below run in order. Findings go into `docs/PLAN.md` as each task finishes.
 
 ## Problem statement
 
@@ -24,7 +24,12 @@ These include the user's answers to the planning questions.
   - Later the notices may move to a collapsed area. TransLink's notice must stay visible even then, because its terms forbid hiding it in a collapsed menu.
   - `TRANSLINK_NOTICE` stays word for word and lives only in `lib/attribution.ts`.
   - The TTC notice, for now, is "Contains information licensed under the Open Government Licence – Toronto." with a link to https://open.toronto.ca/open-data-licence/. This is the licence's default statement for providers that don't specify their own.
-- **TTC realtime feeds:** `https://bustime.ttc.ca/gtfsrt/vehicles`, `https://bustime.ttc.ca/gtfsrt/trips` and `https://bustime.ttc.ca/gtfsrt/alerts`. They need no API key; the user downloaded a file directly.
+- **TTC static GTFS:** the "Merged GTFS – TTC Routes and Schedules" dataset (https://open.toronto.ca/dataset/merged-gtfs-ttc-routes-and-schedules/, `completegtfs.zip`), unzipped into `gtfs-static/ttc/`. The older "TTC Routes and Schedules" dataset uses different trip_ids from the realtime feeds, so it must not be used.
+- **TTC realtime feeds** (no API key), from the documented service at https://gtfsrt.ttc.ca/:
+  - `https://gtfsrt.ttc.ca/vehicles/position?format=binary`
+  - `https://gtfsrt.ttc.ca/trips/update?format=binary`
+  - alerts: the combined feed, `https://gtfsrt.ttc.ca/alerts/all?format=binary`
+  - **Fallback:** the same feeds are served at `https://bustime.ttc.ca/gtfsrt/vehicles`, `.../trips` and `.../alerts` (same trip_ids, near-identical counts in a sample on 21 Nov 2026). Switch the URLs in `lib/agencies/ttc.ts` if gtfsrt.ttc.ca proves unreliable. Per-mode alert feeds (`/alerts/subway`, `/bus`, `/streetcar`, `/accessibility`, `/stops`) and `/trips/subway` (subway predictions, no positions) also exist.
 - **Vehicle drawing.**
   - Realtime buses stay circles coloured by delay.
   - Realtime vehicles in other modes (metro, tram, rail, ferry) are drawn as the rotated rectangle, filled with their delay colour.
@@ -173,14 +178,26 @@ Two empty "anchor" layers, `anchor-scheduled` and `anchor-realtime`, are added o
     - whether bearing is present
     - whether delays come as `delay` or only as `time`
     - whether trip_ids match the static data
-  - Set TTC's `scheduledModes` to the modes missing from the feed. Rebuild, and check that `schedule.json` stays under about 300 KB gzipped.
-  - **Stop and report** if the feed sends only `time`, if trip_ids don't match the static data, or if the schedule file is over budget.
+  - Set TTC's `scheduledModes` to the modes missing from the feed. Rebuild, and record the size of `schedule.json` (raw and gzipped). There is no size limit.
+  - **Stop and report** if the feed sends only `time`, or if trip_ids don't match the static data.
 - **Tests:**
   - TTC fixtures decode.
   - The real TTC routes include metro and tram modes.
   - The TTC notice constant matches the licence text.
   - `schedule:now -- ttc` shows trains at a fixed weekday time for any scheduled modes.
 - **Demo:** `npm run gtfs:build` builds both agencies, `curl /api/agencies/ttc/vehicles` returns TTC vehicles, and the findings are in `docs/PLAN.md`.
+
+### Task 4b: Delays from predicted times and the static timetable
+
+- **Objective:** Give vehicles a delay when the feed sends only predicted `time` (TTC), using each trip's scheduled times from the static `stop_times.txt`.
+- **Decided by the user:**
+  - Use the timetable times from the static data; no new data source.
+  - Store the actual scheduled arrival and departure at every stop of every trip. Do not compress to start times plus offsets: every trip has its own running times.
+- **Guidance:**
+  - The build writes a server-only stop-times file per agency in `data/gtfs/<id>/` (all realtime-mode trips, not only `scheduledModes`). Record its size and the server's memory use.
+  - Delay selection stays as it is when the feed has `delay`. Otherwise: predicted `time` minus the scheduled time at the same stop (match by `stop_sequence`, else `stop_id`), on the trip's service day in the agency timezone (the existing `noon − 12 h` rule).
+  - This is generic GTFS-realtime handling (a `StopTimeEvent` may carry `time`, `delay` or both), not a TTC special case.
+- **Tests:** a delay from `time` only; `delay` still preferred when present; service days past midnight and across DST; unknown trip or stop → null; the TTC fixture gives delays for most matched vehicles.
 
 ### Task 5: Both cities on one map, with all notices shown
 

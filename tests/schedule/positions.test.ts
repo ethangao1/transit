@@ -138,3 +138,34 @@ describe("scheduledVehiclesAt on the real schedule.json", () => {
     expect(new Set(vehicles.map((v) => v.id)).size).toBe(vehicles.length);
   });
 });
+
+describe("scheduledVehiclesAt on the real TTC schedule.json", () => {
+  const real = JSON.parse(
+    readFileSync(path.join(import.meta.dirname, "../../public/gtfs/ttc/schedule.json"), "utf8"),
+  ) as ScheduleFile;
+  // Thursday 19 Nov 2026 at 08:30 Toronto time, within the feed's validity (1 Nov – 19 Dec).
+  const now = serviceDayStartMs("20261119", real.timezone) + 8.5 * 3600 * 1000;
+  const vehicles = scheduledVehiclesAt(prepareSchedule(real), now);
+
+  it("uses the Toronto timezone", () => {
+    expect(real.timezone).toBe("America/Toronto");
+  });
+
+  it("has trains on every subway line", () => {
+    const lines = Object.entries(real.routes).filter(([, r]) => r.mode === "metro");
+    expect(lines.map(([id]) => id).sort()).toEqual(["1", "2", "4"]);
+    for (const [routeId] of lines) {
+      expect(vehicles.filter((v) => v.routeId === routeId).length).toBeGreaterThan(0);
+    }
+  });
+
+  it("keeps every vehicle inside Toronto, with a unique id", () => {
+    for (const v of vehicles) {
+      expect(v.lon).toBeGreaterThan(-79.7);
+      expect(v.lon).toBeLessThan(-79.1);
+      expect(v.lat).toBeGreaterThan(43.55);
+      expect(v.lat).toBeLessThan(43.9);
+    }
+    expect(new Set(vehicles.map((v) => v.id)).size).toBe(vehicles.length);
+  });
+});

@@ -55,6 +55,9 @@ Design choices that keep these possible without building them now:
 - The build script is split into separate stages (routes, trips, shapes), so stages for stops and stop_times (goals 1 and 5) can be added later without rewriting it.
 - The merge step keeps trip updates indexed by trip_id in its own function (`indexTripUpdates`), so per-stop arrivals in goal 1 can reuse it.
 - Not done now: saving realtime history (needed by goals 4 and 5). Designed when those goals start.
+- **Scheduled stop times from the source for every stop (requested 21 Nov 2026, not implemented).** Convert SkyTrain and every route whose schedule is stored as a start time plus offsets so that each stop's time comes from the actual source (`stop_times.txt`), with no offsets.
+  - Check before starting: `public/gtfs/<id>/schedule.json` already stores `arr` (and `dep` when different) for every stop, copied from `stop_times.txt` as seconds since service-day start; no route uses offsets today. Offsets would only appear for `frequencies.txt` trips, which the build doesn't support yet. Confirm the intended scope with the user first.
+
 
 ## Background
 
@@ -267,7 +270,7 @@ flowchart LR
 - `npm run gtfs:build` also writes `public/gtfs/schedule.json` for trips of `SCHEDULED_MODES`.
 - `scripts/gtfs/schedule.ts`: `parseGtfsTime` (`" 5:12:00"` → 18720, `"25:17:00"` → 91020), calendar parsing (only services those trips use), `collectStopTimes` (stream, keep wanted trips, sort by `stop_sequence` numerically), `buildSchedule`.
 - `collectShapes` can also keep `shape_dist_traveled` (first point's distance kept when rounding drops a duplicate; haversine if missing). Empty first-stop distance = 0.
-- Log trip and stop-time counts, missing distances, file size (raw and gzip). Target under ~300 KB gzipped; if larger, stop and report before switching to a "pattern" format.
+- Log trip and stop-time counts, missing distances, file size (raw and gzip). No size limit (removed by the user, 21 Nov 2026); a "pattern" format stays an option if size becomes a problem.
 - Tests: fixtures for stop_times/stops/calendar/calendar_dates; time parsing; only scheduled modes kept; stop order with gaps; calendar exceptions; end-to-end build.
 
 ### Task 11: Service days and shape geometry in `lib/` — DONE
@@ -401,3 +404,23 @@ Detailed plan (requirements with the user's answers, design, Tasks 1–8): [`mul
 - **File tracing:** `next build` warned that `path.resolve(process.cwd(), dataDir)` traced the whole project. Paths are now built with literal segments (`agencyDataDir(id)` = `path.join(process.cwd(), "data", "gtfs", id)` in `lib/gtfs/lookups.ts`, and the same in `page.tsx`); the warning is gone.
 - **Scripts:** `schedule:now [-- <id> [<time>]]`; `feed:sample -- <id>` writes `tests/fixtures/realtime/<id>/` and uses `--env-file-if-exists`, so agencies without a key don't need `.env`.
 - **Checks:** 164 tests pass, `next build` passes, `curl /api/agencies/translink/vehicles` → 200 with 856 vehicles, `/api/agencies/nope/vehicles` → 404, `/api/vehicles` → 404.
+
+#### Multi-agency Task 4 — DONE (stopped once for the findings below, then resolved with the user)
+
+- Added `lib/agencies/ttc.ts` (centre -79.38, 43.70, zoom 11; three bustime.ttc.ca URLs, `auth: none`; labels Bus / Subway / Streetcar / LRT) and `TTC_NOTICE` + `TTC_LICENCE_URL` in `lib/attribution.ts`. Registered after TransLink.
+- **Static build (`gtfs:build -- ttc`)**, no `feed_info.txt` (warning, empty meta): 237 routes, route_type 3 → 214 bus, 0 → 20 tram, 1 → 3 metro. 104,164 trips. 1,563 shapes (215 duplicates merged), 230 route features; no shape for 124, 200–203, 303, 508. Calendar 1 Nov – 21 Dec 2026. 7.5 s, peak ~470 MB.
+  - `data/gtfs/ttc/trips.json` 14.47 MB, `routes.json` 32.6 KB; `public/gtfs/ttc/routes.geojson` 7.20 MB (742.5 KB gzip).
+  - `schedule.json` with `scheduledModes: ["metro"]`: 4,750 trips, 121,298 stop times, 148 stops, 4.46 MB / 400.1 KB gzip (the size limit has since been removed).
+- **Feed sample (`feed:sample -- ttc`)**: 1,545 vehicles; all have position, bearing (289 distinct values) and speed. 1,220 have a trip_id and route_id; 325 have no trip.
+  - By mode (via route_id): bus 1,019, tram (streetcar/LRT) 201, metro 0. So `scheduledModes` = `["metro"]`.
+  - Trip updates: 1,900 updates, 27,797 stop time updates, **0 with `delay`**: only absolute `time` (26,486 arrival, 784 departure).
+  - **trip_ids don't match the static data**: 4 of 1,220 vehicle trip_ids (and 5 of 1,900 trip updates) exist in `trips.json`, and those 4 belong to other routes (coincidences). Static ids are 50,941,415–51,054,315; realtime ids range from -1,872,228,946 to 101,951,070, so they look like a separate id space.
+- All three stop conditions in the plan were hit; Tasks 4 (rest) – 8 wait for a decision. The user has since removed the size limit, so only delays (`time` only) remain open.
+
+**Trip_id mismatch resolved (21 Nov 2026).** The static data above came from the "TTC Routes and Schedules" dataset, whose trip_ids are a different id space. The "Merged GTFS" dataset (`completegtfs.zip`, feed `S1000544`, 1 Nov – 19 Dec 2026) matches: 1,216 of 1,220 vehicle trip_ids and 1,896 of 1,900 trip updates, all on the same route. Both bustime.ttc.ca and gtfsrt.ttc.ca serve the same data. Per the user: `gtfs-static/ttc/` is now the merged GTFS, and `ttc.ts` uses the gtfsrt.ttc.ca endpoints (`/vehicles/position`, `/trips/update`, combined `/alerts/all`, all `?format=binary`), with bustime.ttc.ca as the documented fallback (see `multi-agency.md`, Requirements). gtfsrt.ttc.ca's release notes (3.0.0) say vehicle positions cover surface routes only, confirming `scheduledModes: ["metro"]`.
+
+- **Rebuild on the merged GTFS:** 230 routes (209 bus, 18 tram, 3 metro; the 7 routes without shapes are gone), 104,068 trips, 1,556 shapes (157 duplicates merged), 230 route features. `feed_info.txt` is present. `trips.json` 14.66 MB. `schedule.json` 4.45 MB / 399.7 KB gzip. **`routes.geojson` grew to 18.67 MB / 3.48 MB gzip** (was 7.20 MB / 742 KB): the merged `shapes.txt` is 46 MB against 18 MB, i.e. denser shape points.
+- **New sample (gtfsrt.ttc.ca):** 1,540 vehicles, 1,127 with a matching trip update; still no `delay`, only `time` (26,302 arrival times).
+- **`schedule:now -- ttc`:** Thu 19 Nov 2026 08:30 → 108 trains (Line 1: 62, Line 2: 44, Line 4: 2; Line 4 runs every ~5.5 min with 8.4-min trips and no terminal dwell, so 2–3 trains at a time); Sun 22 Nov 10:00 → 54.
+- **Tests added:** TTC config and fixtures (`tests/realtime/ttc.test.ts`: decode, bearings, `time` without `delay`, >95 % trip_id match, bus + tram in the feed, no metro), real TTC routes include metro and tram, `TTC_NOTICE` text, TTC schedule has trains on Lines 1, 2 and 4 inside Toronto.
+- Task 4 is DONE apart from delays, which are Task 4b.
