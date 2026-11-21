@@ -440,3 +440,11 @@ Detailed plan (requirements with the user's answers, design, Tasks 1–8): [`mul
 - `AgencyLayer.tsx` (renders nothing) owns one agency's `useVehicles` / `useScheduledVehicles` (each skipped when the agency has no realtime or no scheduled modes), its layers, mode filters, hover cursor and a hit test. `TransitMap` keeps one click handler and asks each agency's hit test in registry order (realtime, then scheduled, per agency).
 - `StatusBadge` shows one line per city; `ModePanel` is one fieldset per city (replaced by `CityPanel` in Task 6). `DataNotice` renders every agency's notice from the registry; TTC's links to the licence (`text-sky-300` on `zinc-900`, ~11:1 contrast). Title and map `aria-label`: "Live Transit Map".
 - Tests: unique ids per agency, namespaced GeoJSON ids, layer order with a fake map for both add orders, removal leaves the other agency intact, `DataNotice` markup.
+
+#### Multi-agency Task 6 — DONE (not visually tested per AGENTS.md)
+
+- `CityPanel.tsx` replaces `ModePanel`: per city a checkbox ("Vancouver (TransLink)"), a "Go" button (`flyTo` the city's centre and zoom) and, when on, that agency's mode checkboxes with its labels. It scrolls (`max-h`) instead of growing over the status badge; the footer notices are outside the map area, so it can't cover them.
+- `cityPrefs.ts`: `localStorage["transit-map:cities"]` = `{ version: 1, disabled: [ids] }`. Storing the *disabled* cities means agencies added later start on. Bad JSON, wrong shapes and unknown ids fall back to "on"; blocked storage is ignored.
+- `TransitMap` keeps `enabled = null` until storage is read after mount, and renders `AgencyLayer` only for enabled cities, so a city turned off never fetches on load and there's no hydration mismatch. Turning a city off unmounts its `AgencyLayer`: polling and the schedule tick stop, and `mountAgencyLayers`' cleanup removes its hover listeners, layers and sources. The open popup is closed too.
+- `shownModes(modes, visible)` gives each agency's own filter (null = no filter).
+- Tests: stored-state parsing (bad JSON, unknown ids, later agencies), per-agency filters, cleanup with a mocked map (including a map that was already removed).

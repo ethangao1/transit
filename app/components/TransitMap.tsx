@@ -3,11 +3,12 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Map as MapLibreMap, Popup as MapLibrePopup } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AGENCIES } from "@/lib/agencies";
+import { AGENCIES, type AgencyConfig } from "@/lib/agencies";
 import type { Mode } from "@/lib/gtfs/types";
 import AgencyLayer, { type AgencyStatus, type HitTest } from "./AgencyLayer";
 import { ANCHOR_LAYERS } from "./layerOrder";
-import ModePanel from "./ModePanel";
+import CityPanel from "./CityPanel";
+import { readStoredCities, storeCities } from "./cityPrefs";
 import { PitchToggleControl } from "./pitchToggleControl";
 import type { PopupRow } from "./popupRows";
 import { routeLayerBeforeId } from "./routeLayers";
@@ -43,6 +44,7 @@ interface MapState {
 export default function TransitMap({ agencyModes }: { agencyModes: AgencyModes }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [mapState, setMapState] = useState<MapState | null>(null);
+  const popupRef = useRef<MapLibrePopup | null>(null);
   // Per-agency click handlers, registered by each AgencyLayer; checked in registry order.
   const hitTests = useRef(new Map<string, HitTest>());
   const registerHitTest = useCallback((agencyId: string, hitTest: HitTest | null) => {
@@ -58,6 +60,16 @@ export default function TransitMap({ agencyModes }: { agencyModes: AgencyModes }
       else delete next[agencyId];
       return next;
     });
+  }, []);
+
+  // Enabled cities; null until localStorage has been read after mount, so a city the user
+  // turned off never starts fetching, and server and client render the same thing.
+  const [enabled, setEnabled] = useState<ReadonlySet<string> | null>(null);
+  const agencyIds = AGENCIES.map((a) => a.id);
+  useEffect(() => {
+    // Reading storage must wait until after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setEnabled(readStoredCities(AGENCIES.map((a) => a.id)));
   }, []);
 
   const [visibleModes, setVisibleModes] = useState<Record<string, ReadonlySet<Mode>>>(() =>
@@ -93,6 +105,7 @@ export default function TransitMap({ agencyModes }: { agencyModes: AgencyModes }
       // clicking another vehicle would open its popup and immediately close it. We close it
       // ourselves on clicks that miss every vehicle (see the map "click" handler below).
       popup = new Popup({ closeButton: true, closeOnClick: false, maxWidth: "260px" });
+      popupRef.current = popup;
 
       map.on("load", () => {
         if (!map) return;
@@ -133,6 +146,20 @@ export default function TransitMap({ agencyModes }: { agencyModes: AgencyModes }
     };
   }, []);
 
+  const toggleCity = (agencyId: string) => {
+    if (!enabled) return;
+    const next = new Set(enabled);
+    if (next.has(agencyId)) {
+      next.delete(agencyId);
+      // The open popup may belong to this city's vehicles, which are about to disappear.
+      popupRef.current?.remove();
+    } else next.add(agencyId);
+    setEnabled(next);
+    storeCities(next, agencyIds);
+  };
+
+  const goTo = (agency: AgencyConfig) => mapState?.map.flyTo({ center: agency.center, zoom: agency.zoom });
+
   const toggleMode = (agencyId: string, mode: Mode) =>
     setVisibleModes((prev) => {
       const next = new Set(prev[agencyId]);
@@ -146,7 +173,8 @@ export default function TransitMap({ agencyModes }: { agencyModes: AgencyModes }
     <div className="absolute inset-0">
       <div ref={containerRef} className="h-full w-full" aria-label="Live Transit Map" />
       {mapState &&
-        AGENCIES.map((agency) => (
+        enabled &&
+        AGENCIES.filter((agency) => enabled.has(agency.id)).map((agency) => (
           <AgencyLayer
             key={agency.id}
             map={mapState.map}
@@ -161,17 +189,15 @@ export default function TransitMap({ agencyModes }: { agencyModes: AgencyModes }
       <StatusBadge
         entries={AGENCIES.filter((a) => statuses[a.id]).map((a) => ({ name: a.city, ...statuses[a.id] }))}
       />
-      <div className="absolute bottom-8 left-2 flex flex-col gap-1">
-        {AGENCIES.map((agency) => (
-          <ModePanel
-            key={agency.id}
-            agency={agency}
-            modes={agencyModes[agency.id] ?? []}
-            visible={visibleModes[agency.id]}
-            onToggle={(mode) => toggleMode(agency.id, mode)}
-          />
-        ))}
-      </div>
+      <CityPanel
+        agencies={AGENCIES}
+        agencyModes={agencyModes}
+        enabled={enabled}
+        visibleModes={visibleModes}
+        onToggleCity={toggleCity}
+        onToggleMode={toggleMode}
+        onGo={goTo}
+      />
     </div>
   );
 }

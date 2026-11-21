@@ -6,7 +6,8 @@ import type { AgencyConfig } from "@/lib/agencies";
 import type { Mode } from "@/lib/gtfs/types";
 import type { Vehicle } from "@/lib/realtime/types";
 import type { ScheduledVehicle } from "@/lib/schedule/positions";
-import { addAgencyLayers, removeAgencyLayers } from "./agencyMapLayers";
+import { mountAgencyLayers } from "./agencyMapLayers";
+import { shownModes } from "./cityPrefs";
 import { scheduledPopupRows, vehiclePopupRows, type PopupRow } from "./popupRows";
 import { routeTierFilters, tierFilterForModes } from "./routeLayers";
 import { scheduledIds, scheduledLayers, scheduledToGeoJson } from "./scheduledLayers";
@@ -75,17 +76,15 @@ export default function AgencyLayer({
 
   // Sources and layers live as long as this component.
   useEffect(() => {
-    addAgencyLayers(map, { agencyId: id, publicUrl: agency.publicUrl, routesBeforeId, hasRealtime, hasSchedule });
-
+    const unmount = mountAgencyLayers(map, {
+      agencyId: id,
+      publicUrl: agency.publicUrl,
+      routesBeforeId,
+      hasRealtime,
+      hasSchedule,
+    });
     const realtimeLayer = vehicleIds(id).dots;
-    const scheduledLayer = scheduledLayers(id)[0].id;
-    const pointer = () => (map.getCanvas().style.cursor = "pointer");
-    const unpointer = () => (map.getCanvas().style.cursor = "");
-    const hoverLayers = [...(hasRealtime ? [realtimeLayer] : []), ...(hasSchedule ? [scheduledLayer] : [])];
-    for (const layer of hoverLayers) {
-      map.on("mouseenter", layer, pointer);
-      map.on("mouseleave", layer, unpointer);
-    }
+    const scheduledLayer = scheduledIds(id).icons;
 
     // Realtime vehicles first (they draw on top), then scheduled ones.
     registerHitTest(id, (e) => {
@@ -104,16 +103,7 @@ export default function AgencyLayer({
 
     return () => {
       registerHitTest(id, null);
-      for (const layer of hoverLayers) {
-        map.off("mouseenter", layer, pointer);
-        map.off("mouseleave", layer, unpointer);
-      }
-      // The map may already be gone (TransitMap unmounting); then there's nothing to remove.
-      try {
-        removeAgencyLayers(map, id);
-      } catch {
-        /* map removed */
-      }
+      unmount();
     };
     // The agency config is static; the props listed here never change for a mounted layer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -127,7 +117,7 @@ export default function AgencyLayer({
 
   // Show or hide modes by filtering the existing layers; no data is re-fetched.
   useEffect(() => {
-    const shown = modes.every((m) => visibleModes.has(m)) ? null : [...visibleModes];
+    const shown = shownModes(modes, visibleModes);
     for (const [layerId, base] of routeTierFilters(id)) map.setFilter(layerId, tierFilterForModes(base, shown));
     const vehicleFilter = vehicleFilterForModes(shown);
     const layers = [...(hasRealtime ? vehicleLayers(id) : []), ...(hasSchedule ? scheduledLayers(id) : [])];

@@ -6,6 +6,8 @@ import { routeLayers, routesSourceId, routesUrl } from "./routeLayers";
 import { EMPTY_SCHEDULED, scheduledIds, scheduledLayers } from "./scheduledLayers";
 import { EMPTY_VEHICLES, vehicleIds, vehicleLayers } from "./vehicleLayers";
 
+type Listener = () => void;
+
 /** The MapLibre methods used here. */
 export interface LayerHost {
   addSource(id: string, source: SourceSpecification): unknown;
@@ -14,6 +16,13 @@ export interface LayerHost {
   addLayer(layer: AddLayerObject, beforeId?: string): unknown;
   removeLayer(id: string): unknown;
   getLayer(id: string): unknown;
+}
+
+/** LayerHost plus the hover-cursor methods used by mountAgencyLayers. */
+export interface MountHost extends LayerHost {
+  on(type: "mouseenter" | "mouseleave", layerId: string, listener: Listener): unknown;
+  off(type: "mouseenter" | "mouseleave", layerId: string, listener: Listener): unknown;
+  getCanvas(): { style: { cursor: string } };
 }
 
 export interface AgencyLayerOptions {
@@ -66,4 +75,39 @@ export function addAgencyLayers(map: LayerHost, o: AgencyLayerOptions): void {
 export function removeAgencyLayers(map: LayerHost, agencyId: string): void {
   for (const id of agencyLayerIds(agencyId)) if (map.getLayer(id)) map.removeLayer(id);
   for (const id of agencySourceIds(agencyId)) if (map.getSource(id)) map.removeSource(id);
+}
+
+/** Layers that show a pointer cursor on hover: the realtime dots and scheduled icons. */
+export function clickableLayerIds(o: Pick<AgencyLayerOptions, "agencyId" | "hasRealtime" | "hasSchedule">): string[] {
+  return [
+    ...(o.hasRealtime ? [vehicleIds(o.agencyId).dots] : []),
+    ...(o.hasSchedule ? [scheduledIds(o.agencyId).icons] : []),
+  ];
+}
+
+/**
+ * Adds an agency to the map (layers + hover cursor) and returns the cleanup that undoes it.
+ * AgencyLayer runs this in an effect, so turning a city off removes everything it added.
+ * The cleanup tolerates a map that was already removed.
+ */
+export function mountAgencyLayers(map: MountHost, o: AgencyLayerOptions): () => void {
+  addAgencyLayers(map, o);
+  const pointer = () => (map.getCanvas().style.cursor = "pointer");
+  const unpointer = () => (map.getCanvas().style.cursor = "");
+  const hover = clickableLayerIds(o);
+  for (const layer of hover) {
+    map.on("mouseenter", layer, pointer);
+    map.on("mouseleave", layer, unpointer);
+  }
+  return () => {
+    try {
+      for (const layer of hover) {
+        map.off("mouseenter", layer, pointer);
+        map.off("mouseleave", layer, unpointer);
+      }
+      removeAgencyLayers(map, o.agencyId);
+    } catch {
+      // The map was removed first (TransitMap unmounting): nothing left to clean up.
+    }
+  };
 }
