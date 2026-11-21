@@ -2,7 +2,10 @@ import type { ExpressionSpecification, FilterSpecification, LineLayerSpecificati
 import type { AgencyConfig } from "@/lib/agencies";
 import type { Mode } from "@/lib/gtfs/types";
 
-export const ROUTES_SOURCE_ID = "routes";
+/** Source id of an agency's routes. */
+export function routesSourceId(agencyId: string): string {
+  return `${agencyId}-routes`;
+}
 
 /** URL of an agency's routes.geojson (built into public/gtfs/<id>/). */
 export function routesUrl(agency: Pick<AgencyConfig, "publicUrl">): string {
@@ -13,19 +16,28 @@ export function routesUrl(agency: Pick<AgencyConfig, "publicUrl">): string {
  * Route layer tiers, bottom to top. Each tier is its own MapLibre layer, so the draw order
  * is fixed by the layer order regardless of feature order in the GeoJSON.
  */
-export const ROUTE_LAYER_IDS = {
+const TIER_SUFFIXES = {
   bus: "routes-bus", // regular buses (default colour)
   busCustom: "routes-bus-custom", // buses with their own colour (e.g. RapidBus, 99 B-Line)
   rail: "routes-rail", // commuter rail (e.g. West Coast Express)
-  metroFerry: "routes-metro-ferry", // metro, tram and ferry (e.g. SkyTrain, SeaBus)
+  metroFerry: "routes-metro-ferry", // metro, tram and ferry (e.g. SkyTrain, SeaBus, TTC subway and streetcars)
   selected: "routes-selected", // currently selected route(s), always on top
 } as const;
+
+export type RouteLayerIds = Record<keyof typeof TIER_SUFFIXES, string>;
+
+/** An agency's route layer ids, e.g. "translink-routes-bus". */
+export function routeLayerIds(agencyId: string): RouteLayerIds {
+  return Object.fromEntries(
+    Object.entries(TIER_SUFFIXES).map(([key, suffix]) => [key, `${agencyId}-${suffix}`]),
+  ) as RouteLayerIds;
+}
 
 const mode: ExpressionSpecification = ["get", "mode"];
 const isBus: ExpressionSpecification = ["==", mode, "bus"];
 const hasCustomColor: ExpressionSpecification = ["==", ["get", "hasCustomColor"], true];
 
-type TierKey = Exclude<keyof typeof ROUTE_LAYER_IDS, "selected">;
+type TierKey = Exclude<keyof typeof TIER_SUFFIXES, "selected">;
 
 /** Tier filters. "other" (no such routes today) falls in with regular buses. */
 const TIER_FILTERS: Record<TierKey, FilterSpecification> = {
@@ -35,10 +47,11 @@ const TIER_FILTERS: Record<TierKey, FilterSpecification> = {
   metroFerry: ["in", mode, ["literal", ["metro", "tram", "ferry"]]],
 };
 
-/** Route tier layer ids with their base filters (excludes the selected layer). */
-export const ROUTE_TIER_FILTERS: [string, FilterSpecification][] = (
-  Object.keys(TIER_FILTERS) as TierKey[]
-).map((key) => [ROUTE_LAYER_IDS[key], TIER_FILTERS[key]]);
+/** An agency's route tier layer ids with their base filters (excludes the selected layer). */
+export function routeTierFilters(agencyId: string): [string, FilterSpecification][] {
+  const ids = routeLayerIds(agencyId);
+  return (Object.keys(TIER_FILTERS) as TierKey[]).map((key) => [ids[key], TIER_FILTERS[key]]);
+}
 
 /** Matches features whose `mode` is one of `modes`. */
 export function modeFilter(modes: readonly Mode[]): ExpressionSpecification {
@@ -61,7 +74,7 @@ export function selectedRoutesFilter(routeIds: readonly string[]): FilterSpecifi
 
 /**
  * Layer id to insert route layers before: the first label layer after the basemap's last
- * non-label layer. Routes then draw above all roads, bridges, buildings and boundaries,
+ * non-label layer. Call it on the basemap's own layers (before adding any of ours). Routes then draw above all roads, bridges, buildings and boundaries,
  * but below the place and street name labels. Returns undefined (= top) if there are no labels.
  */
 export function routeLayerBeforeId(layers: { id: string; type: string }[]): string | undefined {
@@ -77,6 +90,7 @@ function widthByZoom(atZoom10: number, atZoom16: number): ExpressionSpecificatio
 }
 
 function lineLayer(
+  source: string,
   id: string,
   filter: FilterSpecification,
   width: ExpressionSpecification,
@@ -85,20 +99,24 @@ function lineLayer(
   return {
     id,
     type: "line",
-    source: ROUTES_SOURCE_ID,
+    source,
     filter,
     layout: { "line-join": "round", "line-cap": "round" },
     paint: { "line-color": ["get", "color"], "line-width": width, "line-opacity": opacity },
   };
 }
 
-/** All route layers, bottom to top. Add them in this order with the same `beforeId`. */
-export const ROUTE_LAYERS: LineLayerSpecification[] = [
-  lineLayer(ROUTE_LAYER_IDS.bus, TIER_FILTERS.bus, widthByZoom(1.2, 4), 0.75),
-  lineLayer(ROUTE_LAYER_IDS.busCustom, TIER_FILTERS.busCustom, widthByZoom(2, 5.5), 0.9),
-  lineLayer(ROUTE_LAYER_IDS.rail, TIER_FILTERS.rail, widthByZoom(2.8, 6.4), 0.95),
-  lineLayer(ROUTE_LAYER_IDS.metroFerry, TIER_FILTERS.metroFerry, widthByZoom(2.8, 6.4), 0.95),
-  // Selection isn't implemented yet: this layer starts empty. To select routes later, call
-  // map.setFilter(ROUTE_LAYER_IDS.selected, selectedRoutesFilter(ids)) and adjust its paint.
-  lineLayer(ROUTE_LAYER_IDS.selected, selectedRoutesFilter([]), widthByZoom(4, 9), 1),
-];
+/** An agency's route layers, bottom to top. Add them in this order with the same `beforeId`. */
+export function routeLayers(agencyId: string): LineLayerSpecification[] {
+  const source = routesSourceId(agencyId);
+  const ids = routeLayerIds(agencyId);
+  return [
+    lineLayer(source, ids.bus, TIER_FILTERS.bus, widthByZoom(1.2, 4), 0.75),
+    lineLayer(source, ids.busCustom, TIER_FILTERS.busCustom, widthByZoom(2, 5.5), 0.9),
+    lineLayer(source, ids.rail, TIER_FILTERS.rail, widthByZoom(2.8, 6.4), 0.95),
+    lineLayer(source, ids.metroFerry, TIER_FILTERS.metroFerry, widthByZoom(2.8, 6.4), 0.95),
+    // Selection isn't implemented yet: this layer starts empty. To select routes later, call
+    // map.setFilter(ids.selected, selectedRoutesFilter(routeIds)) and adjust its paint.
+    lineLayer(source, ids.selected, selectedRoutesFilter([]), widthByZoom(4, 9), 1),
+  ];
+}

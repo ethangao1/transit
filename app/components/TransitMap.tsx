@@ -1,46 +1,23 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { GeoJSONSource, Map as MapLibreMap, Popup as MapLibrePopup } from "maplibre-gl";
+import type { Map as MapLibreMap, Popup as MapLibrePopup } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getAgency } from "@/lib/agencies";
-import type { Vehicle } from "@/lib/realtime/types";
+import { AGENCIES } from "@/lib/agencies";
 import type { Mode } from "@/lib/gtfs/types";
-import type { ScheduledVehicle } from "@/lib/schedule/positions";
+import AgencyLayer, { type AgencyStatus, type HitTest } from "./AgencyLayer";
+import { ANCHOR_LAYERS } from "./layerOrder";
 import ModePanel from "./ModePanel";
 import { PitchToggleControl } from "./pitchToggleControl";
-import { scheduledPopupRows, vehiclePopupRows, type PopupRow } from "./popupRows";
-import {
-  ROUTE_LAYERS,
-  ROUTE_TIER_FILTERS,
-  ROUTES_SOURCE_ID,
-  routeLayerBeforeId,
-  routesUrl,
-  tierFilterForModes,
-} from "./routeLayers";
-import {
-  EMPTY_SCHEDULED,
-  SCHEDULED_ICON_ID,
-  SCHEDULED_ICON_PIXEL_RATIO,
-  SCHEDULED_LAYER_IDS,
-  SCHEDULED_LAYERS,
-  SCHEDULED_SOURCE_ID,
-  scheduledToGeoJson,
-  scheduledVehicleIcon,
-} from "./scheduledLayers";
+import type { PopupRow } from "./popupRows";
+import { routeLayerBeforeId } from "./routeLayers";
+import { SCHEDULED_ICON_ID, SCHEDULED_ICON_PIXEL_RATIO, scheduledVehicleIcon } from "./scheduledLayers";
 import StatusBadge from "./StatusBadge";
-import { useScheduledVehicles } from "./useScheduledVehicles";
-import { useVehicles } from "./useVehicles";
-import {
-  EMPTY_VEHICLES,
-  VEHICLE_LAYER_IDS,
-  VEHICLE_LAYERS,
-  VEHICLES_SOURCE_ID,
-  vehicleFilterForModes,
-  vehiclesToGeoJson,
-} from "./vehicleLayers";
 
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+
+/** Modes present in each agency's data (from the server), keyed by agency id. */
+export type AgencyModes = Record<string, readonly Mode[]>;
 
 /** Popup body built from text nodes, so feed values can't inject HTML. */
 function popupContent(rows: PopupRow[]): HTMLElement {
@@ -56,36 +33,44 @@ function popupContent(rows: PopupRow[]): HTMLElement {
   return root;
 }
 
-/** Full-size MapLibre map with one agency's routes and live vehicles. Fills its parent. */
-export default function TransitMap({ agencyId, modes }: { agencyId: string; modes: readonly Mode[] }) {
-  const agency = getAgency(agencyId);
+interface MapState {
+  map: MapLibreMap;
+  /** Basemap layer that route layers go below (computed before any of our layers are added). */
+  routesBeforeId: string | undefined;
+}
+
+/** Full-size MapLibre map with every agency's routes and vehicles. Fills its parent. */
+export default function TransitMap({ agencyModes }: { agencyModes: AgencyModes }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<MapLibreMap | null>(null);
-  const [mapReady, setMapReady] = useState(false);
-  const { vehicles, lastUpdated, error } = useVehicles(agency.id);
-  // Latest vehicles for the click handler, without re-binding it every poll.
-  const vehiclesRef = useRef<Vehicle[]>(vehicles);
-  // Scheduled vehicles (modes with no realtime data) update every ~150 ms straight into the map source,
-  // without React state; the ref keeps the latest list for the click handler.
-  const scheduledRef = useRef<ScheduledVehicle[]>([]);
-  const onScheduledUpdate = useCallback((list: ScheduledVehicle[]) => {
-    scheduledRef.current = list;
-    mapRef.current?.getSource<GeoJSONSource>(SCHEDULED_SOURCE_ID)?.setData(scheduledToGeoJson(list));
+  const [mapState, setMapState] = useState<MapState | null>(null);
+  // Per-agency click handlers, registered by each AgencyLayer; checked in registry order.
+  const hitTests = useRef(new Map<string, HitTest>());
+  const registerHitTest = useCallback((agencyId: string, hitTest: HitTest | null) => {
+    if (hitTest) hitTests.current.set(agencyId, hitTest);
+    else hitTests.current.delete(agencyId);
   }, []);
-  const schedule = useScheduledVehicles(agency, onScheduledUpdate);
-  const timezoneRef = useRef<string | null>(null);
-  useEffect(() => {
-    timezoneRef.current = schedule.timezone;
-  }, [schedule.timezone]);
-  const [visibleModes, setVisibleModes] = useState<ReadonlySet<Mode>>(() => new Set(modes));
+
+  const [statuses, setStatuses] = useState<Record<string, AgencyStatus>>({});
+  const onStatus = useCallback((agencyId: string, status: AgencyStatus | null) => {
+    setStatuses((prev) => {
+      const next = { ...prev };
+      if (status) next[agencyId] = status;
+      else delete next[agencyId];
+      return next;
+    });
+  }, []);
+
+  const [visibleModes, setVisibleModes] = useState<Record<string, ReadonlySet<Mode>>>(() =>
+    Object.fromEntries(AGENCIES.map((a) => [a.id, new Set(agencyModes[a.id] ?? [])])),
+  );
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-
     let cancelled = false;
     let map: MapLibreMap | undefined;
     let popup: MapLibrePopup | undefined;
+    const first = AGENCIES[0];
 
     // Loaded here (not at module top) so MapLibre never runs during server rendering.
     import("maplibre-gl").then(({ Map, NavigationControl, Popup, setWorkerUrl }) => {
@@ -96,8 +81,8 @@ export default function TransitMap({ agencyId, modes }: { agencyId: string; mode
       map = new Map({
         container,
         style: STYLE_URL,
-        center: agency.center,
-        zoom: agency.zoom,
+        center: first.center,
+        zoom: first.zoom,
         // Keep OpenFreeMap / OpenStreetMap credit expanded, including on small screens.
         attributionControl: { compact: false },
       });
@@ -105,104 +90,88 @@ export default function TransitMap({ agencyId, modes }: { agencyId: string; mode
       map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
       map.addControl(new PitchToggleControl(), "top-right");
       // closeOnClick is off because MapLibre's built-in close runs after our click handler, so
-      // clicking another bus would open its popup and immediately close it. We close it ourselves
-      // on clicks that miss every vehicle (see the map "click" handler below).
+      // clicking another vehicle would open its popup and immediately close it. We close it
+      // ourselves on clicks that miss every vehicle (see the map "click" handler below).
       popup = new Popup({ closeButton: true, closeOnClick: false, maxWidth: "260px" });
 
       map.on("load", () => {
         if (!map) return;
-        map.addSource(ROUTES_SOURCE_ID, { type: "geojson", data: routesUrl(agency), promoteId: "routeId" });
         // Above roads, bridges and buildings; below place/street labels so they stay readable.
-        const beforeId = routeLayerBeforeId(map.getStyle().layers);
-        for (const layer of ROUTE_LAYERS) map.addLayer(layer, beforeId);
-
-        // Vehicles go on top of everything, including labels: scheduled ones first, buses above them.
+        const routesBeforeId = routeLayerBeforeId(map.getStyle().layers);
         map.addImage(SCHEDULED_ICON_ID, scheduledVehicleIcon(), {
           sdf: true,
           pixelRatio: SCHEDULED_ICON_PIXEL_RATIO,
         });
-        map.addSource(SCHEDULED_SOURCE_ID, { type: "geojson", data: EMPTY_SCHEDULED, promoteId: "id" });
-        for (const layer of SCHEDULED_LAYERS) map.addLayer(layer);
-        map.addSource(VEHICLES_SOURCE_ID, { type: "geojson", data: EMPTY_VEHICLES, promoteId: "id" });
-        for (const layer of VEHICLE_LAYERS) map.addLayer(layer);
+        // Vehicles go on top of everything, including labels: each agency inserts its layers
+        // before these anchors (scheduled below realtime). See layerOrder.ts.
+        for (const layer of ANCHOR_LAYERS) map.addLayer(layer);
 
         // One handler for all clicks: a click on a vehicle switches the popup to it in one click,
-        // even when another popup is open; a click on empty map closes it. Buses are checked first
-        // because they draw on top. A train's popup stays where it was clicked.
+        // even when another popup is open; a click on empty map closes it. A train's popup stays
+        // where it was clicked.
         map.on("click", (e) => {
           if (!map || !popup) return;
-          const idAt = (layer: string) => map!.queryRenderedFeatures(e.point, { layers: [layer] })[0]?.properties?.id;
-          const busId = idAt(VEHICLE_LAYER_IDS.dots);
-          const bus = busId === undefined ? undefined : vehiclesRef.current.find((v) => v.id === busId);
-          if (bus) {
-            popup.setLngLat([bus.lon, bus.lat]).setDOMContent(popupContent(vehiclePopupRows(bus))).addTo(map);
-            return;
-          }
-          const trainId = idAt(SCHEDULED_LAYER_IDS.icons);
-          const train = trainId === undefined ? undefined : scheduledRef.current.find((v) => v.id === trainId);
-          const tz = timezoneRef.current;
-          if (train && tz) {
-            popup.setLngLat([train.lon, train.lat]).setDOMContent(popupContent(scheduledPopupRows(train, tz))).addTo(map);
-            return;
+          for (const hitTest of hitTests.current.values()) {
+            const hit = hitTest(e);
+            if (hit) {
+              popup.setLngLat(hit.lngLat).setDOMContent(popupContent(hit.rows)).addTo(map);
+              return;
+            }
           }
           popup.remove();
         });
-        for (const layerId of [VEHICLE_LAYER_IDS.dots, SCHEDULED_LAYER_IDS.icons]) {
-          map.on("mouseenter", layerId, () => map && (map.getCanvas().style.cursor = "pointer"));
-          map.on("mouseleave", layerId, () => map && (map.getCanvas().style.cursor = ""));
-        }
 
-        mapRef.current = map;
-        setMapReady(true);
+        setMapState({ map, routesBeforeId });
       });
     });
 
     return () => {
       cancelled = true;
-      mapRef.current = null;
+      setMapState(null);
       popup?.remove();
       map?.remove();
     };
-    // The agency is fixed for the life of the map (it comes from a server-rendered prop).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Push each poll's vehicles into the existing source instead of recreating layers.
-  useEffect(() => {
-    vehiclesRef.current = vehicles;
-    if (!mapReady) return;
-    mapRef.current?.getSource<GeoJSONSource>(VEHICLES_SOURCE_ID)?.setData(vehiclesToGeoJson(vehicles));
-  }, [vehicles, mapReady]);
-
-  // Show or hide modes by filtering the existing layers; no data is re-fetched.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!mapReady || !map) return;
-    const shown = modes.every((m) => visibleModes.has(m)) ? null : [...visibleModes];
-    for (const [layerId, base] of ROUTE_TIER_FILTERS) map.setFilter(layerId, tierFilterForModes(base, shown));
-    const vehicleFilter = vehicleFilterForModes(shown);
-    for (const layer of [...VEHICLE_LAYERS, ...SCHEDULED_LAYERS]) map.setFilter(layer.id, vehicleFilter);
-  }, [visibleModes, modes, mapReady]);
-
-  const toggleMode = (mode: Mode) =>
+  const toggleMode = (agencyId: string, mode: Mode) =>
     setVisibleModes((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev[agencyId]);
       if (next.has(mode)) next.delete(mode);
       else next.add(mode);
-      return next;
+      return { ...prev, [agencyId]: next };
     });
 
   // MapLibre's CSS forces `position: relative` on the map container, so the wrapper does the sizing.
   return (
     <div className="absolute inset-0">
-      <div ref={containerRef} className="h-full w-full" aria-label="Map of TransLink routes and vehicles" />
+      <div ref={containerRef} className="h-full w-full" aria-label="Live Transit Map" />
+      {mapState &&
+        AGENCIES.map((agency) => (
+          <AgencyLayer
+            key={agency.id}
+            map={mapState.map}
+            agency={agency}
+            modes={agencyModes[agency.id] ?? []}
+            visibleModes={visibleModes[agency.id]}
+            routesBeforeId={mapState.routesBeforeId}
+            onStatus={onStatus}
+            registerHitTest={registerHitTest}
+          />
+        ))}
       <StatusBadge
-        vehicleCount={vehicles.length}
-        lastUpdated={lastUpdated}
-        error={error}
-        scheduleError={schedule.error}
+        entries={AGENCIES.filter((a) => statuses[a.id]).map((a) => ({ name: a.city, ...statuses[a.id] }))}
       />
-      <ModePanel agency={agency} modes={modes} visible={visibleModes} onToggle={toggleMode} />
+      <div className="absolute bottom-8 left-2 flex flex-col gap-1">
+        {AGENCIES.map((agency) => (
+          <ModePanel
+            key={agency.id}
+            agency={agency}
+            modes={agencyModes[agency.id] ?? []}
+            visible={visibleModes[agency.id]}
+            onToggle={(mode) => toggleMode(agency.id, mode)}
+          />
+        ))}
+      </div>
     </div>
   );
 }

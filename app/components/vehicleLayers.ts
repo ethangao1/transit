@@ -6,11 +6,22 @@ import type { Vehicle } from "@/lib/realtime/types";
 /** Zoom at which bus and train route labels appear. */
 export const VEHICLE_LABEL_MIN_ZOOM = 12;
 
-export const VEHICLES_SOURCE_ID = "vehicles";
+/** Source and layer ids of an agency's realtime vehicles, e.g. "ttc-vehicles-dots". */
+export function vehicleIds(agencyId: string) {
+  return {
+    source: `${agencyId}-vehicles`,
+    dots: `${agencyId}-vehicles-dots`,
+    labels: `${agencyId}-vehicles-labels`,
+  };
+}
 
-export const VEHICLE_LAYER_IDS = { dots: "vehicles-dots", labels: "vehicles-labels" } as const;
+/** Map feature id of a vehicle: `${agencyId}:${id}`, because ids collide across agencies. */
+export function mapFeatureId(agencyId: string, id: string): string {
+  return `${agencyId}:${id}`;
+}
 
 export interface VehicleFeatureProperties {
+  /** `${agencyId}:${vehicleId}`. */
   id: string;
   routeShortName: string;
   mode: Mode | "unknown";
@@ -47,14 +58,20 @@ function delayColor(vehicle: Vehicle): string {
   return ON_TIME_COLOR;
 }
 
-/** Vehicles as GeoJSON points. Full details stay in the Vehicle list (looked up by id on click). */
-export function vehiclesToGeoJson(vehicles: readonly Vehicle[]): FeatureCollection<Point, VehicleFeatureProperties> {
+/**
+ * An agency's vehicles as GeoJSON points with namespaced ids. Full details stay in the Vehicle
+ * list (looked up by id on click).
+ */
+export function vehiclesToGeoJson(
+  agencyId: string,
+  vehicles: readonly Vehicle[],
+): FeatureCollection<Point, VehicleFeatureProperties> {
   const features: Feature<Point, VehicleFeatureProperties>[] = vehicles.map((v) => ({
     type: "Feature",
-    id: v.id,
+    id: mapFeatureId(agencyId, v.id),
     geometry: { type: "Point", coordinates: [v.lon, v.lat] },
     properties: {
-      id: v.id,
+      id: mapFeatureId(agencyId, v.id),
       routeShortName: v.routeShortName ?? v.routeId ?? "?",
       mode: v.mode ?? "unknown",
       color: delayColor(v),
@@ -63,7 +80,10 @@ export function vehiclesToGeoJson(vehicles: readonly Vehicle[]): FeatureCollecti
   return { type: "FeatureCollection", features };
 }
 
-export const EMPTY_VEHICLES = vehiclesToGeoJson([]);
+export const EMPTY_VEHICLES: FeatureCollection<Point, VehicleFeatureProperties> = {
+  type: "FeatureCollection",
+  features: [],
+};
 
 /**
  * Vehicle filter when only `visibleModes` are shown (null = all). Vehicles whose route isn't in
@@ -74,33 +94,36 @@ export function vehicleFilterForModes(visibleModes: readonly Mode[] | null): Fil
   return ["any", ["==", ["get", "mode"], "unknown"], ["in", ["get", "mode"], ["literal", [...visibleModes]]]];
 }
 
-/** Vehicle layers, bottom to top. Added after everything else, so they draw over routes and labels. */
-export const VEHICLE_LAYERS: (CircleLayerSpecification | SymbolLayerSpecification)[] = [
-  {
-    id: VEHICLE_LAYER_IDS.dots,
-    type: "circle",
-    source: VEHICLES_SOURCE_ID,
-    paint: {
-      "circle-color": ["get", "color"],
-      "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 14, 7, 17, 10],
-      "circle-stroke-color": "#000000",
-      "circle-stroke-width": 1.5,
+/** An agency's realtime vehicle layers, bottom to top. They draw over routes and labels. */
+export function vehicleLayers(agencyId: string): (CircleLayerSpecification | SymbolLayerSpecification)[] {
+  const ids = vehicleIds(agencyId);
+  return [
+    {
+      id: ids.dots,
+      type: "circle",
+      source: ids.source,
+      paint: {
+        "circle-color": ["get", "color"],
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 14, 7, 17, 10],
+        "circle-stroke-color": "#000000",
+        "circle-stroke-width": 1.5,
+      },
     },
-  },
-  {
-    id: VEHICLE_LAYER_IDS.labels,
-    type: "symbol",
-    source: VEHICLES_SOURCE_ID,
-    minzoom: VEHICLE_LABEL_MIN_ZOOM,
-    layout: {
-      "text-field": ["get", "routeShortName"],
-      // Must be a font the basemap's glyph server has (OpenFreeMap liberty uses Noto Sans).
-      "text-font": ["Noto Sans Bold"],
-      "text-size": 11,
-      "text-offset": [0, 1.3],
-      "text-anchor": "top",
-      "text-allow-overlap": false,
+    {
+      id: ids.labels,
+      type: "symbol",
+      source: ids.source,
+      minzoom: VEHICLE_LABEL_MIN_ZOOM,
+      layout: {
+        "text-field": ["get", "routeShortName"],
+        // Must be a font the basemap's glyph server has (OpenFreeMap liberty uses Noto Sans).
+        "text-font": ["Noto Sans Bold"],
+        "text-size": 11,
+        "text-offset": [0, 1.3],
+        "text-anchor": "top",
+        "text-allow-overlap": false,
+      },
+      paint: { "text-color": "#111111", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
     },
-    paint: { "text-color": "#111111", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
-  },
-];
+  ];
+}

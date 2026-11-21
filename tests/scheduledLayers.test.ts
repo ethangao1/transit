@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { nextStopRow, scheduledPopupRows } from "../app/components/popupRows";
 import {
-  SCHEDULED_LAYERS,
-  SCHEDULED_SOURCE_ID,
+  scheduledIds,
+  scheduledLayers,
   scheduledToGeoJson,
   scheduledVehicleIcon,
 } from "../app/components/scheduledLayers";
@@ -30,12 +30,12 @@ const train: ScheduledVehicle = {
 
 describe("scheduledToGeoJson", () => {
   it("makes a point per vehicle with route colour and bearing", () => {
-    expect(scheduledToGeoJson([train]).features).toEqual([
+    expect(scheduledToGeoJson("translink", [train]).features).toEqual([
       {
         type: "Feature",
-        id: "15521851",
+        id: "translink:15521851",
         geometry: { type: "Point", coordinates: [-122.95, 49.21] },
-        properties: { id: "15521851", label: "Expo Line", mode: "metro", color: "#0033a0", bearing: 123.4 },
+        properties: { id: "translink:15521851", label: "Expo Line", mode: "metro", color: "#0033a0", bearing: 123.4 },
       },
     ]);
   });
@@ -43,8 +43,8 @@ describe("scheduledToGeoJson", () => {
 
 describe("scheduled layers", () => {
   it("colour the icon from the route and rotate it by bearing on the map plane", () => {
-    const [icons] = SCHEDULED_LAYERS;
-    expect(icons.source).toBe(SCHEDULED_SOURCE_ID);
+    const [icons] = scheduledLayers("translink");
+    expect(icons.source).toBe(scheduledIds("translink").source);
     expect(icons.paint?.["icon-color"]).toEqual(["get", "color"]);
     expect(icons.layout?.["icon-rotate"]).toEqual(["get", "bearing"]);
     expect(icons.layout?.["icon-rotation-alignment"]).toBe("map");

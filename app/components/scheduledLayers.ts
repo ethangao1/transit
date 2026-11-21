@@ -2,15 +2,24 @@ import type { Feature, FeatureCollection, Point } from "geojson";
 import type { SymbolLayerSpecification } from "maplibre-gl";
 import type { Mode } from "@/lib/gtfs/types";
 import type { ScheduledVehicle } from "@/lib/schedule/positions";
-import { VEHICLE_LABEL_MIN_ZOOM } from "./vehicleLayers";
+import { mapFeatureId, VEHICLE_LABEL_MIN_ZOOM } from "./vehicleLayers";
 
 // Scheduled vehicles (modes with no realtime data, e.g. SkyTrain, WCE, SeaBus), positions come from the schedule.
 
-export const SCHEDULED_SOURCE_ID = "scheduled-vehicles";
+/** Shared by every agency; added to the map once. */
 export const SCHEDULED_ICON_ID = "scheduled-vehicle";
-export const SCHEDULED_LAYER_IDS = { icons: "scheduled-vehicles-icons", labels: "scheduled-vehicles-labels" } as const;
+
+/** Source and layer ids of an agency's scheduled vehicles, e.g. "translink-scheduled-icons". */
+export function scheduledIds(agencyId: string) {
+  return {
+    source: `${agencyId}-scheduled`,
+    icons: `${agencyId}-scheduled-icons`,
+    labels: `${agencyId}-scheduled-labels`,
+  };
+}
 
 export interface ScheduledFeatureProperties {
+  /** `${agencyId}:${tripId}`. */
   id: string;
   label: string;
   mode: Mode;
@@ -21,18 +30,22 @@ export interface ScheduledFeatureProperties {
 }
 
 export function scheduledToGeoJson(
+  agencyId: string,
   vehicles: readonly ScheduledVehicle[],
 ): FeatureCollection<Point, ScheduledFeatureProperties> {
   const features: Feature<Point, ScheduledFeatureProperties>[] = vehicles.map((v) => ({
     type: "Feature",
-    id: v.id,
+    id: mapFeatureId(agencyId, v.id),
     geometry: { type: "Point", coordinates: [v.lon, v.lat] },
-    properties: { id: v.id, label: v.label, mode: v.mode, color: v.color, bearing: v.bearing },
+    properties: { id: mapFeatureId(agencyId, v.id), label: v.label, mode: v.mode, color: v.color, bearing: v.bearing },
   }));
   return { type: "FeatureCollection", features };
 }
 
-export const EMPTY_SCHEDULED = scheduledToGeoJson([]);
+export const EMPTY_SCHEDULED: FeatureCollection<Point, ScheduledFeatureProperties> = {
+  type: "FeatureCollection",
+  features: [],
+};
 
 /** Icon pixel ratio: the image is drawn at 2× for sharp edges on high-DPI screens. */
 export const SCHEDULED_ICON_PIXEL_RATIO = 2;
@@ -68,36 +81,39 @@ export function scheduledVehicleIcon(): { width: number; height: number; data: U
   return { width, height, data };
 }
 
-/** Scheduled-vehicle layers, bottom to top. Added below the bus layers so buses stay on top. */
-export const SCHEDULED_LAYERS: SymbolLayerSpecification[] = [
-  {
-    id: SCHEDULED_LAYER_IDS.icons,
-    type: "symbol",
-    source: SCHEDULED_SOURCE_ID,
-    layout: {
-      "icon-image": SCHEDULED_ICON_ID,
-      "icon-rotate": ["get", "bearing"],
-      "icon-rotation-alignment": "map",
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.72, 14, 1.2, 17, 1.8],
-      "icon-allow-overlap": true,
-      "icon-ignore-placement": true,
+/** An agency's scheduled-vehicle layers, bottom to top. They go below every realtime layer. */
+export function scheduledLayers(agencyId: string): SymbolLayerSpecification[] {
+  const ids = scheduledIds(agencyId);
+  return [
+    {
+      id: ids.icons,
+      type: "symbol",
+      source: ids.source,
+      layout: {
+        "icon-image": SCHEDULED_ICON_ID,
+        "icon-rotate": ["get", "bearing"],
+        "icon-rotation-alignment": "map",
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.72, 14, 1.2, 17, 1.8],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
+      paint: { "icon-color": ["get", "color"], "icon-halo-color": "#ffffff", "icon-halo-width": 3 },
     },
-    paint: { "icon-color": ["get", "color"], "icon-halo-color": "#ffffff", "icon-halo-width": 3 },
-  },
-  {
-    id: SCHEDULED_LAYER_IDS.labels,
-    type: "symbol",
-    source: SCHEDULED_SOURCE_ID,
-    minzoom: VEHICLE_LABEL_MIN_ZOOM,
-    layout: {
-      "text-field": ["get", "label"],
-      // Must be a font the basemap's glyph server has (OpenFreeMap liberty uses Noto Sans).
-      "text-font": ["Noto Sans Bold"],
-      "text-size": 11,
-      "text-offset": [0, 1.6],
-      "text-anchor": "top",
-      "text-allow-overlap": false,
+    {
+      id: ids.labels,
+      type: "symbol",
+      source: ids.source,
+      minzoom: VEHICLE_LABEL_MIN_ZOOM,
+      layout: {
+        "text-field": ["get", "label"],
+        // Must be a font the basemap's glyph server has (OpenFreeMap liberty uses Noto Sans).
+        "text-font": ["Noto Sans Bold"],
+        "text-size": 11,
+        "text-offset": [0, 1.6],
+        "text-anchor": "top",
+        "text-allow-overlap": false,
+      },
+      paint: { "text-color": "#111111", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
     },
-    paint: { "text-color": "#111111", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
-  },
-];
+  ];
+}

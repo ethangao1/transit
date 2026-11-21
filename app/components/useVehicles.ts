@@ -22,11 +22,13 @@ export interface VehiclesState {
  * Polls the agency's vehicles endpoint every 15 s while the tab is visible. Keeps the last good data when a
  * poll fails. When a push server replaces polling, only this hook needs to change.
  */
-export function useVehicles(agencyId: string): VehiclesState {
+/** `enabled: false` (an agency without realtime feeds) never polls. */
+export function useVehicles(agencyId: string, enabled = true): VehiclesState {
   const url = vehiclesUrl(agencyId);
   const [state, setState] = useState<VehiclesState>({ vehicles: [], lastUpdated: null, error: null });
 
   useEffect(() => {
+    if (!enabled) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     let lastPoll = 0;
@@ -72,7 +74,7 @@ export function useVehicles(agencyId: string): VehiclesState {
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [url]);
+  }, [url, enabled]);
 
   return state;
 }

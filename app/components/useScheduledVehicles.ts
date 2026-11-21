@@ -27,6 +27,8 @@ export interface ScheduledVehiclesState {
 export function useScheduledVehicles(
   agency: Pick<AgencyConfig, "publicUrl">,
   onUpdate: (vehicles: ScheduledVehicle[]) => void,
+  /** False for an agency with no scheduled modes: nothing is fetched. */
+  enabled = true,
 ): ScheduledVehiclesState {
   const url = scheduleUrl(agency);
   const [state, setState] = useState<ScheduledVehiclesState>({ timezone: null, error: null });
@@ -36,6 +38,7 @@ export function useScheduledVehicles(
   }, [onUpdate]);
 
   useEffect(() => {
+    if (!enabled) return;
     let timer: ReturnType<typeof setInterval> | undefined;
     let stopped = false;
     const controller = new AbortController();
@@ -75,7 +78,7 @@ export function useScheduledVehicles(
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [url]);
+  }, [url, enabled]);
 
   return state;
 }

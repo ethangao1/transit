@@ -1,9 +1,9 @@
 import { featureFilter, type FilterSpecification } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
 import {
-  ROUTE_LAYER_IDS,
-  ROUTE_LAYERS,
-  ROUTE_TIER_FILTERS,
+  routeLayerIds,
+  routeLayers,
+  routeTierFilters,
   routeLayerBeforeId,
   selectedRoutesFilter,
   tierFilterForModes,
@@ -12,6 +12,11 @@ import { vehicleFilterForModes } from "../app/components/vehicleLayers";
 import type { Mode } from "../lib/gtfs/types";
 
 const layer = (id: string, type: string) => ({ id, type });
+
+
+const ROUTE_LAYER_IDS = routeLayerIds("translink");
+const ROUTE_LAYERS = routeLayers("translink");
+const ROUTE_TIER_FILTERS = routeTierFilters("translink");
 
 describe("routeLayerBeforeId", () => {
   it("skips label layers that sit between roads and bridges", () => {

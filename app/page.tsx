@@ -9,7 +9,7 @@ import TransitMap from "./components/TransitMap";
  * A synchronous read is a predictable value under cacheComponents, so it's done during the
  * prerender and only the mode list reaches the client.
  */
-function agencyModes(agencyId: string): Mode[] {
+function modesInData(agencyId: string): Mode[] {
   // data/gtfs/<id> (the agency's dataDir), with literal segments so file tracing stays scoped.
   const file = path.join(process.cwd(), "data", "gtfs", agencyId, "meta.json");
   const meta = JSON.parse(readFileSync(file, "utf8")) as FeedMeta;
@@ -17,11 +17,10 @@ function agencyModes(agencyId: string): Mode[] {
 }
 
 export default function Home() {
-  // Only one agency is drawn for now; multi-agency rendering comes later (docs/multi-agency.md).
-  const agency = AGENCIES[0];
+  const agencyModes = Object.fromEntries(AGENCIES.map((a) => [a.id, modesInData(a.id)]));
   return (
     <main className="relative min-h-0 flex-1">
-      <TransitMap agencyId={agency.id} modes={agencyModes(agency.id)} />
+      <TransitMap agencyModes={agencyModes} />
     </main>
   );
 }
