@@ -1,36 +1,32 @@
-# TransLink Live Map: Plan and Specification
+# Live Transit Map: Plan and Specification
 
-This is the project's living spec. Update it as decisions are made or findings come in.
+This is the project's living spec. Update it as decisions are made or findings come in. The multi-agency work (requirements with the user's answers, design and Tasks 1–8) is in [`multi-agency.md`](multi-agency.md).
 
 ## Problem Statement
 
-Build a Next.js app that shows every TransLink route on a map, plus live vehicle positions. Each vehicle shows its route number, destination (headsign), vehicle info and delay. Route shapes come from the static GTFS in `/google_transit`. Live data comes from two GTFS-realtime feeds.
+A Next.js app that shows every route of several transit agencies on one map (today TransLink in Metro Vancouver and the TTC in Toronto), plus live vehicle positions. Each vehicle shows its route, destination (headsign), vehicle id and delay. Route shapes and timetables come from each agency's static GTFS in `gtfs-static/<agency>/`. Live data comes from each agency's GTFS-realtime feeds. Adding an agency means writing a config file and adding a data folder, not changing code.
 
 ## Requirements
 
-- Draw all routes for all modes (bus, SkyTrain, SeaBus, West Coast Express), with an on/off toggle per mode.
-- HandyDART (route_type 715, on-demand) is excluded from the map and the whole project. The build drops the route and its trips (`EXCLUDED_ROUTE_TYPES` in `scripts/gtfs/routes.ts`).
-- Show live vehicles. Clicking one opens a popup with route number, headsign, vehicle ID or label, delay, and how long ago the position was reported.
-- Get delay from the trip-updates feed and match it to the position feed by trip_id:
-  - Positions: `https://gtfsapi.translink.ca/v3/gtfsposition?apikey=[TRANSLINK_API_KEY]`
-  - Trip updates: `https://gtfsapi.translink.ca/v3/gtfsrealtime?apikey=[TRANSLINK_API_KEY]`
-- Turn the static GTFS into compact files with a script (`npm run gtfs:build`) that stays in the repo, so it can be rerun when TransLink publishes new data.
-- For now, clients poll a Next.js route handler every ~15 s. The API key stays on the server. A separate push server will replace polling later, so the fetch-and-merge logic must be plain, framework-independent modules.
-- Basemap: OpenFreeMap (`https://tiles.openfreemap.org/styles/liberty`, no key).
-- Tests: Vitest unit tests only. No Playwright for now.
-- The value of `TRANSLINK_API_KEY` is never printed, logged or committed. `.env*` is gitignored.
-- **Legal: TransLink data notice.** TransLink requires that this exact text be *prominently displayed* on the site:
-
-  > Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.
-
-  Rules:
-  - Use the text exactly as given, with no rewording. Keep it in one constant, `TRANSLINK_NOTICE` in `lib/attribution.ts`, and don't retype it anywhere else.
-  - Render it in the root layout (`app/layout.tsx`), so every page shows it, including future pages such as stops and the Time Machine.
-  - It must be readable and visible without user interaction. Don't hide it in a collapsed menu, a tooltip or MapLibre's collapsible attribution control, and don't let the map, panels or popups cover it. A fixed footer bar below the map works.
-  - Normal readable size and contrast: no tiny grey text, and it must pass WCAG AA contrast.
-  - The map's own basemap attribution (OpenFreeMap / © OpenStreetMap contributors) is a separate requirement and stays visible as well.
-
-- **Scheduled vehicles** (Tasks 10–15): SkyTrain, West Coast Express and SeaBus have no realtime data. Show them on the map at their scheduled positions, moving smoothly, as rectangles rotated along the track and filled with their route's GTFS colour (the normal route-colour path, no special cases; SeaBus is `#746661`). Buses keep delay-coloured circles. The popup shows line, headsign, "Scheduled (no live data)" and the next stop with its scheduled time.
+- **Cities.** Every agency is on one map. Each city can be turned on or off (saved in `localStorage`; all on by default; the map opens on the first agency, Vancouver). A city that is off fetches nothing, polls nothing, runs no schedule tick, and has no sources or layers on the map. Each city has a "Go" button.
+- **Modes.** Generic modes `bus | metro | tram | rail | ferry | other` from GTFS route_type (0 tram, 1 metro, 2 rail, 3 bus, 4 ferry; extended 100s rail, 400s metro, 700s bus, 900s tram, 1000s ferry). Each city has its own mode toggles with the agency's labels (Vancouver: Bus, SkyTrain, West Coast Express, SeaBus; Toronto: Bus, Subway, Streetcar / LRT).
+- **Exclusions.** Per agency (`excludedRouteTypes`). TransLink drops HandyDART (route_type 715, on-demand) from the whole project.
+- **Live vehicles.** Clicking one opens a popup with route/headsign, vehicle, delay and how long ago the position was reported. Buses are circles coloured by delay; realtime vehicles of other modes are rotated rectangles filled with the delay colour.
+- **Delay.** From the trip-updates feed, matched by trip_id (and vehicle id). Stop-level `delay` when sent; otherwise predicted `time` minus the scheduled time from the static `stop_times.txt` (see Delay selection).
+- **Scheduled vehicles.** Modes with no realtime data (`scheduledModes`: TransLink SkyTrain, WCE, SeaBus; TTC subway) are shown at their scheduled positions, moving smoothly, as rectangles rotated along the track in the route colour. The popup shows line, headsign, "Scheduled (no live data)" and the next stop.
+- **Build.** `npm run gtfs:build [-- <agencyId>]` turns each agency's static GTFS into compact files. It stays in the repo so it can be rerun when an agency publishes new data.
+- **Serving.** For now, clients poll `GET /api/agencies/<id>/vehicles` every ~15 s. API keys stay on the server. A separate push server will replace polling later, so fetch-and-merge logic must be plain, framework-independent modules.
+- **Basemap:** OpenFreeMap (`https://tiles.openfreemap.org/styles/liberty`, no key).
+- **Tests:** Vitest unit tests only. No Playwright for now.
+- **Secrets.** API key values are never printed, logged or committed. Agency configs hold env var names only. `.env*` is gitignored.
+- **Legal: data notices.** The footer shows every agency's notice, whether or not the city is on.
+  - **TransLink** requires this exact text to be *prominently displayed*:
+    > Route and arrival data used in this product or service is provided by permission of TransLink. TransLink assumes no responsibility for the accuracy or currency of the Data used in this product or service.
+    - Use it exactly as given. It lives only in `TRANSLINK_NOTICE` in `lib/attribution.ts`; don't retype it elsewhere.
+    - It is rendered in the root layout, so every page shows it.
+    - It must be readable and visible without interaction: never in a collapsed menu, tooltip or MapLibre's collapsible attribution control, and never covered by the map, panels or popups. Normal size, WCAG AA contrast.
+  - **TTC**: "Contains information licensed under the Open Government Licence – Toronto." (the licence's default statement), linked to https://open.toronto.ca/open-data-licence/ (`TTC_NOTICE`, `TTC_LICENCE_URL`).
+  - The basemap attribution (OpenFreeMap / © OpenStreetMap contributors) stays visible as well.
 
 ## Future Goals (not in scope now, but don't block them)
 
@@ -40,120 +36,149 @@ Build a Next.js app that shows every TransLink route on a map, plus live vehicle
 4. Interpolated and extrapolated vehicle positions, possibly using averages from past data.
 5. A "Time Machine" to view schedules and vehicle positions at a different time.
 6. Every vehicle's popup (buses included) shows its next few stops with times. Scheduled vehicles show one next stop today; the next-stop code is kept separate so it can be extended to several stops and to buses.
-7. Many more transit agencies, possibly in many more cities. Avoid hard-coding TransLink beyond the feed URLs, attribution and data paths, so these can later become per-agency config.
-8. Clicking a vehicle highlights its route (uses the existing `routes-selected` layer; ideally the vehicle's own shape, see goal 3).
+7. More transit agencies, possibly in many more cities (see the README for the steps).
+8. Clicking a vehicle highlights its route (uses the existing `<id>-routes-selected` layer; ideally the vehicle's own shape, see goal 3).
 9. Calculate where along its route each vehicle is (distance along the shape), for possible data analysis. `lib/geo/alongShape.ts` is the starting point: it already maps distance → position; the reverse (position → distance, by projecting onto the shape) is the missing piece.
 10. Research a way to show smooth movement for realtime vehicles such as buses (e.g. animate between reported positions along the shape, or extrapolate from schedule and delay). Reuse `pointAtDistance` from the scheduled-vehicle work.
-11. Extract schedules for all modes (not only those without realtime), for goals 1, 5 and 6. The schedule build stage selects trips with one constant (`SCHEDULED_MODES`); an all-modes build will likely need a split or more compact file and should be server-side or loaded per route.
+11. Schedules for all modes in the browser (not only `scheduledModes`), for goals 1, 5 and 6. The server already has every realtime trip's stop times (`data/gtfs/<id>/stoptimes.json`); a browser version will likely need splitting or loading per route.
+12. **Service alerts.** Each agency's config already records its alerts URL where known (TTC: `https://gtfsrt.ttc.ca/alerts/all?format=binary`, the combined feed; TransLink: to be confirmed with the user, don't guess).
+13. **Notices in a collapsed area.** The footer notices may move to a collapsed area later. TransLink's notice must stay visible even then, because its terms forbid hiding it in a collapsed menu.
+14. **Scheduled stop times from the source for every stop (requested 21 Nov 2026, not implemented).** Convert SkyTrain and every route whose schedule is stored as a start time plus offsets so that each stop's time comes from the actual source (`stop_times.txt`), with no offsets.
+    - Check before starting: `public/gtfs/<id>/schedule.json` already stores `arr` (and `dep` when different) for every stop, copied from `stop_times.txt` as seconds since service-day start; no route uses offsets today. Offsets would only appear for `frequencies.txt` trips, which the build doesn't support yet. Confirm the intended scope with the user first.
 
 Design choices that keep these possible without building them now:
 
-- `lib/gtfs/*` and `lib/realtime/*` must not import from `next`. They are plain TypeScript the future push server can import directly. Next-specific code (route handler, `'use cache'`) lives only in `app/`.
-- `trips.json` includes `shapeId` and `serviceId` from the start. Goal 3 needs `shapeId`; goal 5 needs `serviceId` together with `calendar.txt`.
+- `lib/agencies/*`, `lib/gtfs/*`, `lib/realtime/*` and `lib/schedule/*` must not import from `next`. They are plain TypeScript the future push server can import directly. Next-specific code (route handler, `'use cache'`) lives only in `app/`.
+- Shared code handles everything the GTFS and GTFS-realtime specs allow (optional files and fields, `delay` or `time`); agency configs carry each agency's choices. Add an agency-specific option only for a feed that breaks the spec, and never branch on an agency id.
+- `trips.json` includes `shapeId` and `serviceId`. Goal 3 needs `shapeId`; goal 5 needs `serviceId` together with the calendars.
 - Vehicle records carry `tripId`, `shapeId`, `timestamp` and `bearing` (goals 3 and 4).
-- Route GeoJSON features use `routeId` as the feature `id`, so goal 2 can colour routes with MapLibre feature-state without rebuilding the file.
-- The build script is split into separate stages (routes, trips, shapes), so stages for stops and stop_times (goals 1 and 5) can be added later without rewriting it.
+- Route GeoJSON features use `routeId` as the feature `id` (one source per agency), so goal 2 can colour routes with MapLibre feature-state without rebuilding the file.
+- The build is split into stages (routes, trips, shapes, schedule, stop times), so stages for stops (goal 1) can be added later.
 - The merge step keeps trip updates indexed by trip_id in its own function (`indexTripUpdates`), so per-stop arrivals in goal 1 can reuse it.
 - Not done now: saving realtime history (needed by goals 4 and 5). Designed when those goals start.
-- **Scheduled stop times from the source for every stop (requested 21 Nov 2026, not implemented).** Convert SkyTrain and every route whose schedule is stored as a start time plus offsets so that each stop's time comes from the actual source (`stop_times.txt`), with no offsets.
-  - Check before starting: `public/gtfs/<id>/schedule.json` already stores `arr` (and `dep` when different) for every stop, copied from `stop_times.txt` as seconds since service-day start; no route uses offsets today. Offsets would only appear for `frequencies.txt` trips, which the build doesn't support yet. Confirm the intended scope with the user first.
-
 
 ## Background
 
-- `/google_transit/*.txt` files are CSVs. Some fields may be quoted, so `csv-parse` is used instead of splitting on commas.
-- Columns:
-  - `routes.txt`: route_id, agency_id, route_short_name, route_long_name, route_desc, route_type, route_url, route_color, route_text_color. Most bus routes have an empty `route_color`. RapidBus (R1–R6), the 99 B-Line and SkyTrain lines have colours. Bus short names are zero-padded (e.g. `002`). SkyTrain routes have an empty short name and use the long name (e.g. "Expo Line").
-  - `trips.txt`: route_id, service_id, trip_id, trip_headsign, trip_short_name, direction_id, block_id, shape_id, wheelchair_accessible, bikes_allowed.
-  - `shapes.txt`: shape_id, shape_pt_lat, shape_pt_lon, shape_pt_sequence, shape_dist_traveled. Sequence numbers have gaps and must be sorted as numbers.
-  - `feed_info.txt`: feed_version `26SEP_20261113`, valid 20260907–20270103. Copied into output metadata.
-- `stop_times.txt`: delay comes from the realtime feed, so it's only read for scheduled modes (SkyTrain, WCE, SeaBus).
-- GTFS-realtime (https://gtfs.org/documentation/realtime/reference/): both feeds are protobuf `FeedMessage`s, decoded with `gtfs-realtime-bindings`. 64-bit fields decode as `Long` objects; convert with `Number()`.
-  - Delay can be set per stop (`StopTimeUpdate.arrival/departure.delay`) or per trip (`TripUpdate.delay`, experimental). Stop-level wins.
-  - Some feeds send only absolute `time`. Task 4 checks which format TransLink uses. If only `time`, stop and ask.
-- Next 16.4 with `cacheComponents: true`: a GET route handler can call a helper marked `'use cache'` with a short `cacheLife`, so all clients share one upstream fetch per window. `'use cache'` must go in a helper, not the handler body. Check the exact `cacheLife` API in `node_modules/next/dist/docs/` before Task 6.
-- `maplibre-gl` ^6.19.0 is installed. Check its bundled types before Task 3.
+- Static GTFS files are CSVs. Some fields may be quoted, so `csv-parse` is used instead of splitting on commas. Optional files (`feed_info.txt`, `calendar.txt`, `calendar_dates.txt`) may be missing.
+- TransLink (`gtfs-static/translink/`): most bus routes have an empty `route_color`; RapidBus, the 99 B-Line and SkyTrain have colours. Bus short names are zero-padded (`002`). SkyTrain routes have an empty short name and use the long name. Realtime has buses only, with stop-level `delay`.
+- TTC (`gtfs-static/ttc/`, the **Merged GTFS** dataset): every route has a colour. Realtime (gtfsrt.ttc.ca) has buses and streetcars/LRT with bearings, but no subway positions, and sends only predicted `time`. The older "TTC Routes and Schedules" dataset uses different trip_ids from the feeds and must not be used.
+- GTFS-realtime (https://gtfs.org/documentation/realtime/reference/): protobuf `FeedMessage`s, decoded with `gtfs-realtime-bindings`. 64-bit fields decode as `Long` objects; convert with `Number()`. A `StopTimeEvent` may carry `delay`, `time` or both; trip-level `delay` is experimental.
+- Next 16.4 with `cacheComponents: true`: a GET route handler calls a helper marked `'use cache'` with a short `cacheLife`, so all clients share one upstream fetch per window. Arguments (the agency id) are part of the cache key. A synchronous `readFileSync` in a Server Component is a predictable value and runs during prerendering. File paths read at runtime must use literal segments (`path.join(process.cwd(), "data", "gtfs", id)`), or Next traces the whole project.
+- Timezones: service-day maths uses `Intl` with the agency timezone and the GTFS "noon − 12 h" rule. `America/Toronto` observes DST; `America/Vancouver` is UTC−7 year-round since 8 Mar 2026 (tz 2026b).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  subgraph Offline["npm run gtfs:build (rerun on new GTFS)"]
-    GT["google_transit/*.txt"] --> S["scripts/build-gtfs.ts"]
-    S --> RG["public/gtfs/routes.geojson"]
-    S --> SJ["public/gtfs/schedule.json"]
-    S --> LK["data/gtfs/routes.json + trips.json + meta.json"]
+  subgraph Config["lib/agencies"]
+    REG["index.ts: AGENCIES, getAgency"] --> TL["translink.ts"]
+    REG --> TTC["ttc.ts"]
+  end
+  subgraph Offline["npm run gtfs:build [-- id] (rerun on new GTFS)"]
+    GT["gtfs-static/&lt;id&gt;/*.txt"] --> S["scripts/build-gtfs.ts → buildGtfs(agency settings)"]
+    S --> LK["data/gtfs/&lt;id&gt;/ routes, trips, stoptimes, meta"]
+    S --> RG["public/gtfs/&lt;id&gt;/routes.geojson"]
+    S --> SJ["public/gtfs/&lt;id&gt;/schedule.json"]
   end
   subgraph Server["Next.js server"]
-    API["GET /api/vehicles"] --> C["getVehicles() 'use cache' ~15s"]
-    C --> F["lib/realtime/fetchFeeds"]
-    F --> TL1["/v3/gtfsposition"]
-    F --> TL2["/v3/gtfsrealtime"]
-    C --> M["lib/realtime/merge"]
+    API["GET /api/agencies/[agency]/vehicles"] --> C["getVehicles(agencyId) 'use cache' ~15s"]
+    C --> LV["loadVehicles(agency)"]
+    LV --> F["fetchFeeds(agency.realtime)"]
+    LV --> M["merge (delay from delay or time + stoptimes)"]
     LK --> M
   end
   subgraph Browser
-    MAP["MapLibre + OpenFreeMap"] --> RG
-    MAP -- "poll 15s" --> API
-    MAP -- "load once, tick ~150 ms" --> SJ
+    CP["CityPanel (localStorage)"] --> AL["AgencyLayer per enabled city"]
+    AL -- "poll 15s" --> API
+    AL -- "load once, tick ~150 ms" --> SJ
+    AL --> ML["MapLibre: per-agency sources and layers, ordered by anchor layers"]
+    ML --> RG
   end
 ```
 
-### Directory structure (target)
+### Directory structure
 
 ```
-scripts/
-  build-gtfs.ts            # entry: reads files, runs stages, writes outputs (input/output dirs as args)
-  fetch-feed-sample.ts     # Task 4
-  gtfs/
-    csv.ts                 # csv-parse wrapper (header row → objects)
-    routes.ts              # parseRoutes, routeTypeToMode, normalizeShortName
-    trips.ts               # parseTrips
-    build.ts               # buildGtfs(inputDir, outputDir): runs stages
-    shapes.ts              # Task 2
 lib/
-  gtfs/types.ts            # shared types (Mode, RouteInfo, TripInfo, ...)
-  gtfs/lookups.ts          # Task 5: load data/gtfs/*.json once per process
-  realtime/fetchFeeds.ts   # Task 4
-  realtime/merge.ts        # Task 5
+  agencies/                # per-agency config (framework-free, no secrets)
+    types.ts               #   AgencyConfig, RealtimeConfig, agencyPaths(id)
+    translink.ts, ttc.ts   #   one file per agency
+    index.ts               #   AGENCIES registry, getAgency, findAgency, modeLabel
+  attribution.ts           # TRANSLINK_NOTICE, TTC_NOTICE, TTC_LICENCE_URL
+  gtfs/types.ts            # Mode, MODE_ORDER, RouteInfo, TripInfo, TripStopTimes, FeedMeta
+  gtfs/lookups.ts          # agencyDataDir(id), getLookups(dir): load data/gtfs/<id>/*.json once
+  realtime/                # fetchFeeds (URLs from config), merge, loadVehicles, summarize, format
+  schedule/                # schedule.json types, service days, scheduled positions
+  geo/alongShape.ts
+scripts/
+  build-gtfs.ts            # gtfs:build [-- id]
+  fetch-feed-sample.ts     # feed:sample -- id
+  schedule-now.ts          # schedule:now [-- id [time]]
+  gtfs/                    # csv, routes, trips, shapes, schedule, stopTimes, build
 app/
-  api/vehicles/route.ts    # Task 6
-  components/TransitMap.tsx  # Task 3+
-data/gtfs/                 # generated, committed, server-only
-public/gtfs/               # generated, committed, served to the browser
+  api/agencies/[agency]/vehicles/  # route.ts + getVehicles.ts ('use cache')
+  components/
+    TransitMap.tsx         # map, anchors, click handler, city state
+    AgencyLayer.tsx        # one agency's hooks, layers, filters, hit test
+    agencyMapLayers.ts     # add/remove/mount an agency's sources and layers
+    layerOrder.ts          # anchor-scheduled, anchor-realtime
+    routeLayers.ts, vehicleLayers.ts, scheduledLayers.ts, scheduledIcon.ts  # layer factories
+    CityPanel.tsx, cityPrefs.ts, StatusBadge.tsx, DataNotice.tsx, popupRows.ts
+    useVehicles.ts, useScheduledVehicles.ts, pitchToggleControl.ts
+gtfs-static/<id>/          # raw static GTFS, gitignored
+data/gtfs/<id>/            # generated, committed, server-only
+public/gtfs/<id>/          # generated, committed, served to the browser
 tests/
-  fixtures/gtfs/           # tiny CSV fixtures
-  fixtures/realtime/       # saved .pb samples (Task 4)
-docs/PLAN.md
+  fixtures/gtfs/translink/ # tiny CSV fixtures
+  fixtures/realtime/<id>/  # saved .pb samples
+docs/PLAN.md, docs/multi-agency.md
 ```
+
+### Agency config (`lib/agencies/<id>.ts`)
+
+| Field | Meaning |
+| --- | --- |
+| `id` | URL-safe id; folder name under `gtfs-static/`, `data/gtfs/`, `public/gtfs/`, `tests/fixtures/realtime/` |
+| `name`, `city` | Display names ("TTC", "Toronto") |
+| `center`, `zoom` | Where "Go" flies to (`[lon, lat]`) |
+| `staticDir`, `dataDir`, `publicDir`, `publicUrl` | From `...agencyPaths(id)` |
+| `excludedRouteTypes` | route_type values dropped entirely (TransLink `[715]`) |
+| `scheduledModes` | Modes with no realtime vehicles, shown from the schedule |
+| `modeLabels` | Labels per mode; missing ones use `GENERIC_MODE_LABELS` |
+| `notice` | `{ text, href? }` shown in the footer |
+| `realtime` | `null`, or `{ positions, tripUpdates, alerts?, auth }` where `auth` is `{ type: "query", param, envVar }` or `{ type: "none" }` |
 
 ### Data formats
 
-- `Mode` = `"bus" | "skytrain" | "rail" | "ferry" | "other"`. route_type mapping: 3→bus, 1→skytrain, 2→rail, 4→ferry, anything else→other. The build logs actual route_type counts.
-- `data/gtfs/routes.json`: `Record<routeId, { routeId, shortName, longName, mode, color, textColor }>`.
-  - `shortName` has leading zeros removed (`002` → `2`, `R5` stays). Empty → `longName`.
-  - Default colours when `route_color` is empty: bus `#4a90d9`, skytrain `#0033a0`, rail `#7b2d8e`, ferry `#00838f`, other `#666666`. Default text colour `#ffffff`. Colours are `#`-prefixed.
-- `data/gtfs/trips.json`: `Record<tripId, { routeId, headsign, directionId, shapeId, serviceId }>`. If too large, consider a compact/columnar format (report size first).
-- `data/gtfs/meta.json`: `{ feedVersion, feedStartDate, feedEndDate, builtAt }`.
-- `public/gtfs/routes.geojson` (Task 2): FeatureCollection, one MultiLineString per route. Feature `id` = routeId. Properties `{ routeId, shortName, longName, mode, color }`. Coordinates `[lon, lat]`, 5 decimals, duplicate shapes removed.
-- Vehicle record (Task 5): `{ id, label, lat, lon, bearing, tripId, routeId, routeShortName, mode, headsign, shapeId, delaySec: number|null, timestamp }`. API returns `{ generatedAt, vehicles }`.
+- `data/gtfs/<id>/routes.json`: `Record<routeId, { routeId, shortName, longName, mode, color, hasCustomColor, textColor }>`. `shortName` has leading zeros removed; empty → `longName`. Default colours when `route_color` is empty: bus `#4a90d9`, metro `#0033a0`, tram `#c8102e`, rail `#7b2d8e`, ferry `#00838f`, other `#666666`; text `#ffffff`.
+- `data/gtfs/<id>/trips.json`: `Record<tripId, { routeId, headsign, directionId, shapeId, serviceId }>`.
+- `data/gtfs/<id>/stoptimes.json`: `Record<tripId, { seq[], stops[], arr[], dep? }>` for every trip not in `scheduledModes`; seconds since service-day start, from `stop_times.txt` at every stop.
+- `data/gtfs/<id>/meta.json`: `{ feedVersion, feedStartDate, feedEndDate, builtAt, modes, timezone }` (feed fields empty without `feed_info.txt`).
+- `public/gtfs/<id>/routes.geojson`: one MultiLineString per route, feature `id` = routeId, properties `{ routeId, shortName, longName, mode, color, hasCustomColor }`, 5-decimal `[lon, lat]`, duplicate shapes removed.
+- `public/gtfs/<id>/schedule.json`: see "Scheduled vehicles: design" below.
+- Vehicle record: `{ id, label, lat, lon, bearing, tripId, routeId, routeShortName, mode, color, headsign, shapeId, directionId, delaySec, canceled, stopId, currentStopSequence, timestamp }`. API returns `{ generatedAt, feedTimestamp, vehicles }`. On the map, feature ids are `${agencyId}:${id}`.
 
-### Delay selection (Task 5)
+### Delay selection
 
 1. Find the trip update for the vehicle: match on trip_id **and** vehicle id when the update names a vehicle (one trip_id can have two updates for two vehicles); otherwise trip_id alone.
 2. If the trip is CANCELED, delay is `null`.
-3. Take the first StopTimeUpdate with `stop_sequence >= vehicle.current_stop_sequence` that has a delay (SKIPPED stops have no arrival/departure, so skip them); use its `arrival.delay`, then `departure.delay`.
-4. Otherwise use `TripUpdate.delay` (TransLink doesn't currently send it; kept for spec compliance).
+3. Take the first StopTimeUpdate with `stop_sequence >= vehicle.current_stop_sequence` that gives a delay (SKIPPED stops have no arrival/departure):
+   - its `arrival.delay`, then `departure.delay`;
+   - else, when it has only a predicted `time`: that time minus the scheduled arrival (or departure) at the same stop in `stoptimes.json` (matched by `stop_sequence`, else `stop_id`). The service day is the trip's `start_date` when sent, otherwise whichever of the predicted local date ± 1 day puts the scheduled time closest to the prediction.
+4. Otherwise use `TripUpdate.delay` (experimental; kept for spec compliance).
 5. Otherwise `null`.
 
 ### Error handling
 
-- Missing API key → 500 with a clear message.
-- TransLink failure → 502. Error responses never contain the key.
+- Unknown agency, or one without realtime → 404.
+- Missing API key → 500 naming the env var.
+- Feed failure → 502, naming the agency. Error responses never contain the key or feed URL.
 - Failed poll → browser keeps last vehicles, marked stale.
 - Unknown trip_id → vehicle still shown, using realtime route_id plus whatever static route info exists.
 
-## Task Breakdown
+## Task Breakdown (history)
+
+The original single-agency tasks (1–15) are kept as a record; paths and names in them are from before the multi-agency change.
 
 ### Task 1: Set up Vitest and build the route and trip lookups — DONE (see Findings)
 
@@ -381,7 +406,7 @@ flowchart LR
 - Map: scheduled vehicles use their own source and two symbol layers below the bus layers. The icon is an SDF rounded rectangle drawn in code (alpha 192 = edge, 32 per px, 2× pixel ratio, 12 px padding for the 3 px halo), filled with `icon-color` from the route colour and rotated with `icon-rotate` = bearing, `icon-rotation-alignment: map`. The mode toggles filter them with `vehicleFilterForModes`. Positions tick every 150 ms while the tab is visible, without React state.
 - Popup: "Route" (headsign, which already includes the line name), "Scheduled (no live data)", "Next stop: <station>" (no time) or "End of line". The popup stays where the train was clicked.
 
-### Expanding to more transit systems (current task)
+### Expanding to more transit systems (multi-agency Tasks 1–8)
 
 TTC:
 - https://bustime.ttc.ca/gtfsrt/vehicles, https://bustime.ttc.ca/gtfsrt/trips, https://bustime.ttc.ca/gtfsrt/alerts in the same GTFS form
@@ -455,3 +480,8 @@ Detailed plan (requirements with the user's answers, design, Tasks 1–8): [`mul
 - `vehiclesToGeoJson` adds `bearing` (null when the feed has none; the icon then points north). TTC sends bearing for every vehicle; TransLink sends none, but its feed has no trains anyway.
 - Each realtime layer has a base filter; `withModeFilter(base, modeFilter)` combines it with the city's mode filter (`vehicleLayerFilters`). The click hit test and the hover cursor include the icons layer.
 - On the map today: TTC streetcars and LRT (Lines 5 and 6 when running, tram mode) are rectangles coloured by delay; buses in both cities stay circles; subway, SkyTrain, WCE and SeaBus stay scheduled rectangles in route colours.
+
+#### Multi-agency Task 8 — DONE
+
+- `docs/PLAN.md`: the sections above "Task Breakdown (history)" now describe the multi-agency app (requirements, future goals 12–14, background, architecture, directory structure, agency config format, data formats, delay selection, error handling). The single-agency task log and findings are kept as history.
+- README: per-agency commands, both notices, updating each agency's GTFS, and step-by-step "Adding an agency".
