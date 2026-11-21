@@ -1,15 +1,10 @@
 import type { Mode, RouteInfo, RoutesById } from "../../lib/gtfs/types";
 import { parseCsv } from "./csv";
 
-/**
- * Route types left out of the project entirely.
- * 715 = HandyDART (on-demand service with no fixed route).
- */
-export const EXCLUDED_ROUTE_TYPES: ReadonlySet<number> = new Set([715]);
-
 export const DEFAULT_COLORS: Record<Mode, string> = {
   bus: "#4a90d9",
-  skytrain: "#0033a0",
+  metro: "#0033a0",
+  tram: "#c8102e",
   rail: "#7b2d8e",
   ferry: "#00838f",
   other: "#666666",
@@ -17,19 +12,14 @@ export const DEFAULT_COLORS: Record<Mode, string> = {
 
 export const DEFAULT_TEXT_COLOR = "#ffffff";
 
+const BASIC_MODES: Record<number, Mode> = { 0: "tram", 1: "metro", 2: "rail", 3: "bus", 4: "ferry" };
+/** Extended route types by hundred: 100s rail, 400s metro, 700s bus, 900s tram, 1000s ferry. */
+const EXTENDED_MODES: Record<number, Mode> = { 1: "rail", 4: "metro", 7: "bus", 9: "tram", 10: "ferry" };
+
 export function routeTypeToMode(routeType: number): Mode {
-  switch (routeType) {
-    case 3:
-      return "bus";
-    case 1:
-      return "skytrain";
-    case 2:
-      return "rail";
-    case 4:
-      return "ferry";
-    default:
-      return "other";
-  }
+  if (!Number.isInteger(routeType) || routeType < 0) return "other";
+  if (routeType < 100) return BASIC_MODES[routeType] ?? "other";
+  return EXTENDED_MODES[Math.floor(routeType / 100)] ?? "other";
 }
 
 /** "002" -> "2", "R5" -> "R5", "" -> longName. */
@@ -54,14 +44,16 @@ export interface ParsedRoutes {
   excludedRouteIds: string[];
 }
 
-export function parseRoutes(csvText: string | Buffer): ParsedRoutes {
+/** `excludedRouteTypes`: route_type values left out entirely (the agency's config). */
+export function parseRoutes(csvText: string | Buffer, excludedRouteTypes: readonly number[] = []): ParsedRoutes {
+  const excluded = new Set(excludedRouteTypes);
   const routes: RoutesById = {};
   const routeTypeCounts: Record<string, number> = {};
   const excludedRouteIds: string[] = [];
 
   for (const row of parseCsv(csvText)) {
     const routeType = Number(row.route_type);
-    if (EXCLUDED_ROUTE_TYPES.has(routeType)) {
+    if (excluded.has(routeType)) {
       excludedRouteIds.push(row.route_id);
       continue;
     }

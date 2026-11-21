@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import GtfsRealtimeBindings from "gtfs-realtime-bindings";
 import { describe, expect, it } from "vitest";
-import { getLookups } from "../../lib/gtfs/lookups";
+import { agencyDataDir, getLookups } from "../../lib/gtfs/lookups";
 import type { RoutesById, TripsById } from "../../lib/gtfs/types";
 import { decodeFeed } from "../../lib/realtime/fetchFeeds";
 import { buildVehicles, findTripUpdate, indexTripUpdates, selectDelay } from "../../lib/realtime/merge";
@@ -202,12 +202,12 @@ describe("buildVehicles", () => {
 });
 
 describe("buildVehicles on the saved TransLink sample", () => {
-  const fixtures = path.join(import.meta.dirname, "../fixtures/realtime");
+  const fixtures = path.join(import.meta.dirname, "../fixtures/realtime/translink");
   const positions = decodeFeed(readFileSync(path.join(fixtures, "positions.pb")));
   const tripUpdates = decodeFeed(readFileSync(path.join(fixtures, "tripupdates.pb")));
 
   it("builds a vehicle for every position, with route info and mostly known delays", async () => {
-    const lookups = await getLookups();
+    const lookups = await getLookups(agencyDataDir("translink"));
     const vehicles = buildVehicles(positions, tripUpdates, lookups);
     expect(vehicles.length).toBe(positions.entity.length);
     expect(vehicles.every((v) => v.routeShortName && v.mode && v.color)).toBe(true);

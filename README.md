@@ -36,14 +36,16 @@ without the raw GTFS feed.
 | `npm run build` / `npm start` | Production build / server |
 | `npm test` | Vitest unit tests |
 | `npm run lint` | ESLint |
-| `npm run gtfs:build` | Rebuild `data/gtfs/*.json`, `public/gtfs/routes.geojson` and `public/gtfs/schedule.json` from `google_transit/` |
-| `npm run schedule:now [-- <ISO time or epoch ms>]` | Print how many scheduled vehicles (SkyTrain, WCE, SeaBus) run per line now, or at the given time |
-| `npm run feed:sample` | Save a live sample of both realtime feeds to `tests/fixtures/realtime/` and print which fields they contain |
+| `npm run gtfs:build [-- <agencyId>]` | Rebuild `data/gtfs/<id>/*.json`, `public/gtfs/<id>/routes.geojson` and `public/gtfs/<id>/schedule.json` from `gtfs-static/<id>/`, for one agency or all of them |
+| `npm run schedule:now [-- <agencyId> [<ISO time or epoch ms>]]` | Print how many scheduled vehicles run per line now, or at the given time |
+| `npm run feed:sample -- <agencyId>` | Save a live sample of the agency's realtime feeds to `tests/fixtures/realtime/<id>/` and print which fields they contain |
 
 ## Updating the static GTFS
 
-TransLink publishes a new static GTFS every few weeks. Unzip it into `google_transit/` (gitignored,
-not for redistribution), then run `npm run gtfs:build` and commit the regenerated files.
+TransLink publishes a new static GTFS every few weeks. Unzip it into `gtfs-static/translink/`
+(gitignored, not for redistribution), then run `npm run gtfs:build -- translink` and commit the
+regenerated files. Agency settings (feed URLs, excluded route types, scheduled modes, labels) live in
+`lib/agencies/<id>.ts`.
 HandyDART (route_type 715) is excluded on purpose.
 
 ## How it works
@@ -51,10 +53,10 @@ HandyDART (route_type 715) is excluded on purpose.
 - `scripts/gtfs/` turns the static GTFS into compact lookups (server) and route shapes (browser).
 - `lib/realtime/` fetches and decodes the GTFS-realtime position and trip-update feeds and merges
   them with the static lookups. It has no Next.js imports, so a future push server can reuse it.
-- `app/api/vehicles` serves merged vehicles, cached server-side for 15 s so all clients share one
+- `app/api/agencies/[agency]/vehicles` serves an agency's merged vehicles, cached server-side for 15 s so all clients share one
   pair of TransLink requests. The API key never reaches the browser.
-- `app/components/TransitMap.tsx` draws routes and vehicles and polls `/api/vehicles` every 15 s.
-- Scheduled vehicles: the build writes `public/gtfs/schedule.json` (stop times of SkyTrain, WCE and
+- `app/components/TransitMap.tsx` draws routes and vehicles and polls `/api/agencies/<id>/vehicles` every 15 s.
+- Scheduled vehicles: the build writes `public/gtfs/<id>/schedule.json` (stop times of SkyTrain, WCE and
   SeaBus trips). The browser loads it once and `lib/schedule/` computes each running trip's position
   about 7 times a second, interpolated along its shape (`lib/geo/alongShape.ts`). They're drawn as
   rectangles in their route colour, rotated along the track; buses are circles coloured by delay.

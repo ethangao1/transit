@@ -1,7 +1,14 @@
 // Shared GTFS types used by the build script (scripts/) and the server (lib/, app/).
 // Keep this file free of Next.js imports so a standalone push server can reuse it.
 
-export type Mode = "bus" | "skytrain" | "rail" | "ferry" | "other";
+/**
+ * Generic vehicle modes, from GTFS route_type:
+ * 0 tram, 1 metro, 2 rail, 3 bus, 4 ferry; extended 100s rail, 400s metro, 700s bus, 900s tram, 1000s ferry.
+ */
+export type Mode = "bus" | "metro" | "tram" | "rail" | "ferry" | "other";
+
+/** Every mode, in toggle order. */
+export const MODE_ORDER: readonly Mode[] = ["bus", "metro", "tram", "ferry", "rail", "other"];
 
 export interface RouteInfo {
   routeId: string;
@@ -47,4 +54,6 @@ export interface FeedMeta {
   feedEndDate: string;
   /** ISO timestamp of when the build ran. */
   builtAt: string;
+  /** Modes with at least one route in the data, in MODE_ORDER. */
+  modes: Mode[];
 }

@@ -387,4 +387,17 @@ TTC:
 - Restructure the current google_transit folder to be something with a better name, and organized by transit agency.
 - The project should be set up so new transit systems/data can be added with little change in code.
 
-Detailed plan (requirements with the user's answers, design, Tasks 1–8): [`notes/planning/multi-agency.md`](../notes/planning/multi-agency.md).
+Detailed plan (requirements with the user's answers, design, Tasks 1–8): [`multi-agency.md`](multi-agency.md).
+
+#### Multi-agency Tasks 1–3 — DONE
+
+- **Folders:** raw GTFS is in `gtfs-static/translink/` and `gtfs-static/ttc/` (`/gtfs-static/` gitignored). Outputs moved with `git mv` to `data/gtfs/translink/` and `public/gtfs/translink/`; fixtures to `tests/fixtures/gtfs/translink/` and `tests/fixtures/realtime/translink/`.
+- **Config:** `lib/agencies/{types,translink,index}.ts`. `index.ts` has `AGENCIES`, `getAgency(id)` (throws `UnknownAgencyError`), `findAgency(id)`, `GENERIC_MODE_LABELS` and `modeLabel(agency, mode)`. `agencyPaths(id)` derives `staticDir`, `dataDir`, `publicDir` and `publicUrl`. TransLink has no `alerts` URL yet: it must be confirmed with the user.
+- **Build:** `buildGtfs` takes `excludedRouteTypes` and `scheduledModes`; `parseRoutes(csv, excluded)` and `scheduledTripIds(routes, trips, modes)` take them as arguments. `feed_info.txt` is optional (warning, empty fields). `meta.json` has `modes` (in `MODE_ORDER`, now in `lib/gtfs/types.ts`). `npm run gtfs:build [-- <id>]`.
+- **Modes:** `bus | metro | tram | rail | ferry | other`; `routeTypeToMode` handles extended types by hundred. Tram default colour `#c8102e`. The route tier `skytrainFerry` is now `metroFerry` (`routes-metro-ferry`) and also matches tram. The rebuilt TransLink data only changed `skytrain` → `metro`.
+- **Page:** `app/page.tsx` reads `data/gtfs/<id>/meta.json` with `readFileSync` (a predictable value under `cacheComponents`, so it's done in the prerender; `/` stays static). Still one agency on the map (`AGENCIES[0]`) until Task 5.
+- **Realtime:** `fetchFeeds(realtime, { agencyName, env, fetchImpl, timeoutMs })` and `feedUrl(realtime, feed, env)` build URLs from `auth` (`query` → `?<param>=<env value>`, `none` → as is). Errors name the agency and env var, never the key or URL. `loadVehicles(agency)` returns `not_found` (404) for an agency without realtime.
+- **API:** `GET /api/agencies/[agency]/vehicles`; `getVehicles(agencyId)` is the `'use cache'` helper, so the id is part of the cache key. Unknown ids get 404 before anything is loaded. `/api/vehicles` is gone. `useVehicles(agencyId)` polls the new URL.
+- **File tracing:** `next build` warned that `path.resolve(process.cwd(), dataDir)` traced the whole project. Paths are now built with literal segments (`agencyDataDir(id)` = `path.join(process.cwd(), "data", "gtfs", id)` in `lib/gtfs/lookups.ts`, and the same in `page.tsx`); the warning is gone.
+- **Scripts:** `schedule:now [-- <id> [<time>]]`; `feed:sample -- <id>` writes `tests/fixtures/realtime/<id>/` and uses `--env-file-if-exists`, so agencies without a key don't need `.env`.
+- **Checks:** 164 tests pass, `next build` passes, `curl /api/agencies/translink/vehicles` → 200 with 856 vehicles, `/api/agencies/nope/vehicles` → 404, `/api/vehicles` → 404.

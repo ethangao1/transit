@@ -3,17 +3,19 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, Map as MapLibreMap, Popup as MapLibrePopup } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getAgency } from "@/lib/agencies";
 import type { Vehicle } from "@/lib/realtime/types";
 import type { Mode } from "@/lib/gtfs/types";
 import type { ScheduledVehicle } from "@/lib/schedule/positions";
 import ModePanel from "./ModePanel";
+import { PitchToggleControl } from "./pitchToggleControl";
 import { scheduledPopupRows, vehiclePopupRows, type PopupRow } from "./popupRows";
 import {
   ROUTE_LAYERS,
   ROUTE_TIER_FILTERS,
   ROUTES_SOURCE_ID,
-  ROUTES_URL,
   routeLayerBeforeId,
+  routesUrl,
   tierFilterForModes,
 } from "./routeLayers";
 import {
@@ -39,7 +41,6 @@ import {
 } from "./vehicleLayers";
 
 const STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
-const VANCOUVER: [number, number] = [-123.1, 49.25];
 
 /** Popup body built from text nodes, so feed values can't inject HTML. */
 function popupContent(rows: PopupRow[]): HTMLElement {
@@ -55,22 +56,23 @@ function popupContent(rows: PopupRow[]): HTMLElement {
   return root;
 }
 
-/** Full-size MapLibre map with every TransLink route and live vehicles. Fills its parent. */
-export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
+/** Full-size MapLibre map with one agency's routes and live vehicles. Fills its parent. */
+export default function TransitMap({ agencyId, modes }: { agencyId: string; modes: readonly Mode[] }) {
+  const agency = getAgency(agencyId);
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const [mapReady, setMapReady] = useState(false);
-  const { vehicles, lastUpdated, error } = useVehicles();
+  const { vehicles, lastUpdated, error } = useVehicles(agency.id);
   // Latest vehicles for the click handler, without re-binding it every poll.
   const vehiclesRef = useRef<Vehicle[]>(vehicles);
-  // Scheduled vehicles (SkyTrain, WCE, SeaBus) update every ~150 ms straight into the map source,
+  // Scheduled vehicles (modes with no realtime data) update every ~150 ms straight into the map source,
   // without React state; the ref keeps the latest list for the click handler.
   const scheduledRef = useRef<ScheduledVehicle[]>([]);
   const onScheduledUpdate = useCallback((list: ScheduledVehicle[]) => {
     scheduledRef.current = list;
     mapRef.current?.getSource<GeoJSONSource>(SCHEDULED_SOURCE_ID)?.setData(scheduledToGeoJson(list));
   }, []);
-  const schedule = useScheduledVehicles(onScheduledUpdate);
+  const schedule = useScheduledVehicles(agency, onScheduledUpdate);
   const timezoneRef = useRef<string | null>(null);
   useEffect(() => {
     timezoneRef.current = schedule.timezone;
@@ -94,12 +96,14 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
       map = new Map({
         container,
         style: STYLE_URL,
-        center: VANCOUVER,
-        zoom: 10,
+        center: agency.center,
+        zoom: agency.zoom,
         // Keep OpenFreeMap / OpenStreetMap credit expanded, including on small screens.
         attributionControl: { compact: false },
       });
-      map.addControl(new NavigationControl(), "top-right");
+      // visualizePitch tilts the compass icon so a tilted view is obvious.
+      map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
+      map.addControl(new PitchToggleControl(), "top-right");
       // closeOnClick is off because MapLibre's built-in close runs after our click handler, so
       // clicking another bus would open its popup and immediately close it. We close it ourselves
       // on clicks that miss every vehicle (see the map "click" handler below).
@@ -107,7 +111,7 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
 
       map.on("load", () => {
         if (!map) return;
-        map.addSource(ROUTES_SOURCE_ID, { type: "geojson", data: ROUTES_URL, promoteId: "routeId" });
+        map.addSource(ROUTES_SOURCE_ID, { type: "geojson", data: routesUrl(agency), promoteId: "routeId" });
         // Above roads, bridges and buildings; below place/street labels so they stay readable.
         const beforeId = routeLayerBeforeId(map.getStyle().layers);
         for (const layer of ROUTE_LAYERS) map.addLayer(layer, beforeId);
@@ -159,6 +163,8 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
       popup?.remove();
       map?.remove();
     };
+    // The agency is fixed for the life of the map (it comes from a server-rendered prop).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Push each poll's vehicles into the existing source instead of recreating layers.
@@ -196,7 +202,7 @@ export default function TransitMap({ modes }: { modes: readonly Mode[] }) {
         error={error}
         scheduleError={schedule.error}
       />
-      <ModePanel modes={modes} visible={visibleModes} onToggle={toggleMode} />
+      <ModePanel agency={agency} modes={modes} visible={visibleModes} onToggle={toggleMode} />
     </div>
   );
 }

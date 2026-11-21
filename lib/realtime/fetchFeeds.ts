@@ -1,33 +1,33 @@
-// Fetches and decodes TransLink's GTFS-realtime feeds.
+// Fetches and decodes an agency's GTFS-realtime feeds, using the URLs and auth from its config.
 // Plain TypeScript, no Next.js imports, so a standalone push server can reuse it.
 import GtfsRealtimeBindings from "gtfs-realtime-bindings";
+import type { RealtimeConfig } from "../agencies/types";
 
 export type FeedMessage = GtfsRealtimeBindings.transit_realtime.FeedMessage;
 
-export const FEED_URLS = {
-  positions: "https://gtfsapi.translink.ca/v3/gtfsposition",
-  tripUpdates: "https://gtfsapi.translink.ca/v3/gtfsrealtime",
-} as const;
+/** The feeds the map uses. */
+export type FeedName = "positions" | "tripUpdates";
 
-export type FeedName = keyof typeof FEED_URLS;
+type Env = Record<string, string | undefined>;
 
-/** Thrown when the API key is not configured. Maps to HTTP 500. */
+/** Thrown when the agency's API key env var is not set. Maps to HTTP 500. */
 export class MissingApiKeyError extends Error {
-  constructor() {
-    super("TRANSLINK_API_KEY is not set");
+  constructor(readonly envVar: string) {
+    super(`${envVar} is not set`);
     this.name = "MissingApiKeyError";
   }
 }
 
-/** Thrown when TransLink can't be reached or returns a bad response. Maps to HTTP 502. */
+/** Thrown when a feed can't be reached or returns a bad response. Maps to HTTP 502. */
 export class FeedFetchError extends Error {
   constructor(
+    readonly agencyName: string,
     readonly feed: FeedName,
     readonly status: number | null,
     detail: string,
   ) {
-    // Never include the request URL: it contains the API key.
-    super(`TransLink ${feed} feed failed: ${detail}`);
+    // Never include the request URL: it may contain the API key.
+    super(`${agencyName} ${feed} feed failed: ${detail}`);
     this.name = "FeedFetchError";
   }
 }
@@ -37,23 +37,44 @@ export function decodeFeed(bytes: Uint8Array): FeedMessage {
   return GtfsRealtimeBindings.transit_realtime.FeedMessage.decode(bytes);
 }
 
-export function getApiKey(env: Record<string, string | undefined> = process.env): string {
-  const key = env.TRANSLINK_API_KEY?.trim();
-  if (!key) throw new MissingApiKeyError();
+/** Value of `envVar`, trimmed. Throws MissingApiKeyError when unset or blank. */
+export function getApiKey(envVar: string, env: Env = process.env): string {
+  const key = env[envVar]?.trim();
+  if (!key) throw new MissingApiKeyError(envVar);
   return key;
 }
 
+/**
+ * Request URL for one feed: with `auth.type === "query"`, the key from the env var is added as a
+ * query parameter; with "none", the URL is used as is. Throws MissingApiKeyError when needed.
+ */
+export function feedUrl(realtime: RealtimeConfig, feed: FeedName, env: Env = process.env): string {
+  const base = realtime[feed];
+  const { auth } = realtime;
+  if (auth.type === "none") return base;
+  const url = new URL(base);
+  url.searchParams.set(auth.param, getApiKey(auth.envVar, env));
+  return url.toString();
+}
+
 export interface FetchOptions {
-  apiKey?: string;
+  /** Used in error messages. Defaults to "Realtime". */
+  agencyName?: string;
+  /** Where API keys are read from. Defaults to process.env. */
+  env?: Env;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 }
 
 /** Downloads one feed's raw protobuf bytes. */
-export async function fetchFeedBytes(feed: FeedName, options: FetchOptions = {}): Promise<Uint8Array> {
-  const apiKey = options.apiKey ?? getApiKey();
+export async function fetchFeedBytes(
+  realtime: RealtimeConfig,
+  feed: FeedName,
+  options: FetchOptions = {},
+): Promise<Uint8Array> {
+  const agencyName = options.agencyName ?? "Realtime";
   const fetchImpl = options.fetchImpl ?? fetch;
-  const url = `${FEED_URLS[feed]}?apikey=${encodeURIComponent(apiKey)}`;
+  const url = feedUrl(realtime, feed, options.env);
 
   let res: Response;
   try {
@@ -63,30 +84,36 @@ export async function fetchFeedBytes(feed: FeedName, options: FetchOptions = {})
     });
   } catch (err) {
     const reason = err instanceof Error ? err.name : "network error";
-    throw new FeedFetchError(feed, null, reason);
+    throw new FeedFetchError(agencyName, feed, null, reason);
   }
-  if (!res.ok) throw new FeedFetchError(feed, res.status, `HTTP ${res.status}`);
+  if (!res.ok) throw new FeedFetchError(agencyName, feed, res.status, `HTTP ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
 
 /** Downloads and decodes one feed. */
-export async function fetchFeed(feed: FeedName, options: FetchOptions = {}): Promise<FeedMessage> {
-  const bytes = await fetchFeedBytes(feed, options);
+export async function fetchFeed(
+  realtime: RealtimeConfig,
+  feed: FeedName,
+  options: FetchOptions = {},
+): Promise<FeedMessage> {
+  const bytes = await fetchFeedBytes(realtime, feed, options);
   try {
     return decodeFeed(bytes);
   } catch {
-    throw new FeedFetchError(feed, null, "response is not a valid GTFS-realtime feed");
+    throw new FeedFetchError(options.agencyName ?? "Realtime", feed, null, "response is not a valid GTFS-realtime feed");
   }
 }
 
-/** Downloads and decodes both feeds in parallel. */
+/** Downloads and decodes the positions and trip updates feeds in parallel. */
 export async function fetchFeeds(
+  realtime: RealtimeConfig,
   options: FetchOptions = {},
 ): Promise<{ positions: FeedMessage; tripUpdates: FeedMessage }> {
-  const apiKey = options.apiKey ?? getApiKey();
+  // Build one URL first so a missing key fails before any request is made.
+  feedUrl(realtime, "positions", options.env);
   const [positions, tripUpdates] = await Promise.all([
-    fetchFeed("positions", { ...options, apiKey }),
-    fetchFeed("tripUpdates", { ...options, apiKey }),
+    fetchFeed(realtime, "positions", options),
+    fetchFeed(realtime, "tripUpdates", options),
   ]);
   return { positions, tripUpdates };
 }

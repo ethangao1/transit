@@ -36,8 +36,8 @@ yarn-error.log*
 # vercel
 .vercel
 
-# TransLink static GTFS (not for public redistribution; download separately)
-/google_transit/
+# Raw static GTFS per agency (not for public redistribution; download separately)
+/gtfs-static/
 
 # typescript
 *.tsbuildinfo

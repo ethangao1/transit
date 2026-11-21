@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { AgencyConfig } from "@/lib/agencies";
 import { prepareSchedule, scheduledVehiclesAt, type ScheduledVehicle } from "@/lib/schedule/positions";
 import type { ScheduleFile } from "@/lib/schedule/types";
 
-export const SCHEDULE_URL = "/gtfs/schedule.json";
+/** URL of an agency's schedule.json (built into public/gtfs/<id>/). */
+export function scheduleUrl(agency: Pick<AgencyConfig, "publicUrl">): string {
+  return `${agency.publicUrl}/schedule.json`;
+}
 /** ~7 updates per second: smooth at city zoom without redrawing every frame. */
 export const SCHEDULE_TICK_MS = 150;
 
@@ -20,7 +24,11 @@ export interface ScheduledVehiclesState {
  * visible and passes them to `onUpdate`. Positions don't go through React state, so the map
  * updates without re-rendering the component every tick.
  */
-export function useScheduledVehicles(onUpdate: (vehicles: ScheduledVehicle[]) => void): ScheduledVehiclesState {
+export function useScheduledVehicles(
+  agency: Pick<AgencyConfig, "publicUrl">,
+  onUpdate: (vehicles: ScheduledVehicle[]) => void,
+): ScheduledVehiclesState {
+  const url = scheduleUrl(agency);
   const [state, setState] = useState<ScheduledVehiclesState>({ timezone: null, error: null });
   const onUpdateRef = useRef(onUpdate);
   useEffect(() => {
@@ -44,7 +52,7 @@ export function useScheduledVehicles(onUpdate: (vehicles: ScheduledVehicle[]) =>
     };
     const onVisibility = () => (document.visibilityState === "visible" ? start() : clearInterval(timer));
 
-    fetch(SCHEDULE_URL, { signal: controller.signal })
+    fetch(url, { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<ScheduleFile>;
@@ -67,7 +75,7 @@ export function useScheduledVehicles(onUpdate: (vehicles: ScheduledVehicle[]) =>
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [url]);
 
   return state;
 }

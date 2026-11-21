@@ -17,9 +17,9 @@ export interface VehicleFeatureProperties {
   color: string;
 }
 
-const FALLBACK_COLOR = "#888888";
-const DELAY_15_COLOR = "#FF0000";
-const DELAY_10_COLOR = "#FF8000";
+const FALLBACK_COLOR = "#666666";
+const DELAY_15_COLOR = "#FF0010";
+const DELAY_10_COLOR = "#EF9000";
 const DELAY_5_COLOR = "#FFE000";
 const DELAY_2_COLOR = "#90B000";
 const ON_TIME_COLOR = "#00C560";

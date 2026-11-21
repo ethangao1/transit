@@ -4,7 +4,11 @@ import { useEffect, useState } from "react";
 import type { Vehicle, VehiclesResponse } from "@/lib/realtime/types";
 
 export const POLL_INTERVAL_MS = 15_000;
-const API_URL = "/api/vehicles";
+
+/** Realtime vehicles endpoint for one agency. */
+export function vehiclesUrl(agencyId: string): string {
+  return `/api/agencies/${encodeURIComponent(agencyId)}/vehicles`;
+}
 
 export interface VehiclesState {
   vehicles: Vehicle[];
@@ -15,10 +19,11 @@ export interface VehiclesState {
 }
 
 /**
- * Polls /api/vehicles every 15 s while the tab is visible. Keeps the last good data when a
+ * Polls the agency's vehicles endpoint every 15 s while the tab is visible. Keeps the last good data when a
  * poll fails. When a push server replaces polling, only this hook needs to change.
  */
-export function useVehicles(): VehiclesState {
+export function useVehicles(agencyId: string): VehiclesState {
+  const url = vehiclesUrl(agencyId);
   const [state, setState] = useState<VehiclesState>({ vehicles: [], lastUpdated: null, error: null });
 
   useEffect(() => {
@@ -37,7 +42,7 @@ export function useVehicles(): VehiclesState {
       controller = new AbortController();
       lastPoll = Date.now();
       try {
-        const res = await fetch(API_URL, { cache: "no-store", signal: controller.signal });
+        const res = await fetch(url, { cache: "no-store", signal: controller.signal });
         const body = await res.json().catch(() => null);
         if (!res.ok) throw new Error(body?.error ?? `HTTP ${res.status}`);
         const data = body as VehiclesResponse;
@@ -67,7 +72,7 @@ export function useVehicles(): VehiclesState {
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
+  }, [url]);
 
   return state;
 }

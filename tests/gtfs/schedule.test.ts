@@ -118,7 +118,7 @@ const route = (routeId: string, mode: RoutesById[string]["mode"]) => ({
   hasCustomColor: true,
   textColor: "#ffffff",
 });
-const routes: RoutesById = { bus: route("bus", "bus"), sky: route("sky", "skytrain"), sea: route("sea", "ferry") };
+const routes: RoutesById = { bus: route("bus", "bus"), sky: route("sky", "metro"), sea: route("sea", "ferry") };
 const trips: TripsById = {
   t1: { routeId: "sky", headsign: "To B", directionId: 0, shapeId: "sh", serviceId: "1" },
   t2: { routeId: "bus", headsign: "Bus", directionId: 0, shapeId: "sh", serviceId: "1" },
@@ -128,12 +128,18 @@ const trips: TripsById = {
 
 describe("scheduledTripIds", () => {
   it("keeps only trips of modes without realtime data", () => {
-    expect([...scheduledTripIds(routes, trips)].sort()).toEqual(["t1", "t3", "t4"]);
+    expect([...scheduledTripIds(routes, trips, ["metro", "rail", "ferry"])].sort()).toEqual(["t1", "t3", "t4"]);
+  });
+
+  it("uses the modes it is given", () => {
+    expect([...scheduledTripIds(routes, trips, ["bus"])]).toEqual(["t2"]);
+    expect([...scheduledTripIds(routes, trips, [])]).toEqual([]);
   });
 });
 
 describe("buildSchedule", () => {
   const { schedule, stats } = buildSchedule({
+    scheduledModes: ["metro", "rail", "ferry"],
     feedVersion: "V",
     timezone: "America/Vancouver",
     routes,

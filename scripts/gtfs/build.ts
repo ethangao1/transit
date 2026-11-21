@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { FeedMeta, Mode } from "../../lib/gtfs/types";
+import { MODE_ORDER, type FeedMeta, type Mode } from "../../lib/gtfs/types";
 import { parseCsv } from "./csv";
 import { parseRoutes } from "./routes";
 import {
@@ -22,7 +22,13 @@ export interface BuildOptions {
   dataDir: string;
   /** Browser-served outputs (routes.geojson, schedule.json). */
   publicDir: string;
+  /** route_type values left out entirely (the agency's `excludedRouteTypes`). */
+  excludedRouteTypes: readonly number[];
+  /** Modes written to schedule.json (the agency's `scheduledModes`). */
+  scheduledModes: readonly Mode[];
   builtAt?: Date;
+  /** Called with a message for non-fatal problems, e.g. a missing feed_info.txt. */
+  warn?: (message: string) => void;
 }
 
 export interface BuildResult {
@@ -42,13 +48,15 @@ export interface BuildResult {
   outputs: Record<string, number>;
 }
 
-function parseFeedInfo(csvText: string, builtAt: Date): FeedMeta {
-  const row = parseCsv(csvText)[0] ?? {};
+/** Feed info from feed_info.txt; pass "" when the file is missing (all fields empty). */
+export function parseFeedInfo(csvText: string, builtAt: Date, modes: Mode[]): FeedMeta {
+  const row = (csvText ? parseCsv(csvText)[0] : undefined) ?? {};
   return {
     feedVersion: row.feed_version ?? "",
     feedStartDate: row.feed_start_date ?? "",
     feedEndDate: row.feed_end_date ?? "",
     builtAt: builtAt.toISOString(),
+    modes,
   };
 }
 
@@ -61,14 +69,17 @@ async function writeJson(file: string, data: unknown): Promise<number> {
 
 /**
  * Converts the static GTFS into compact files.
- * Stages: feed info -> routes -> trips -> shapes -> schedule (stop_times of SCHEDULED_MODES).
+ * Stages: feed info -> routes -> trips -> shapes -> schedule (stop_times of `scheduledModes`).
  * Later stages (all stops, all stop_times) plug in here.
  */
 export async function buildGtfs({
   inputDir,
   dataDir,
   publicDir,
+  excludedRouteTypes,
+  scheduledModes,
   builtAt = new Date(),
+  warn = console.warn,
 }: BuildOptions): Promise<BuildResult> {
   const input = (name: string) => path.join(inputDir, name);
   const read = (name: string) => readFile(input(name), "utf8");
@@ -79,8 +90,9 @@ export async function buildGtfs({
       throw err;
     });
 
-  const meta = parseFeedInfo(await read("feed_info.txt"), builtAt);
-  const { routes, routeTypeCounts, excludedRouteIds } = parseRoutes(await read("routes.txt"));
+  const feedInfo = await readOptional("feed_info.txt");
+  if (!feedInfo) warn(`${input("feed_info.txt")} not found: feed version and dates will be empty`);
+  const { routes, routeTypeCounts, excludedRouteIds } = parseRoutes(await read("routes.txt"), excludedRouteTypes);
   const { trips, skippedCount } = parseTrips(await read("trips.txt"), routes);
 
   const wantedShapes = new Set(Object.values(trips).map((t) => t.shapeId).filter(Boolean));
@@ -88,8 +100,14 @@ export async function buildGtfs({
   const shapes = shapesFromPoints(shapePoints);
   const { geojson, routesWithoutShapes, duplicateShapeCount } = buildRoutesGeoJson(routes, trips, shapes);
 
-  // Schedule stage: stop times for modes without realtime data (SCHEDULED_MODES).
-  const scheduledTrips = scheduledTripIds(routes, trips);
+  const modeCounts: Partial<Record<Mode, number>> = {};
+  for (const route of Object.values(routes)) {
+    modeCounts[route.mode] = (modeCounts[route.mode] ?? 0) + 1;
+  }
+  const meta = parseFeedInfo(feedInfo, builtAt, MODE_ORDER.filter((m) => modeCounts[m]));
+
+  // Schedule stage: stop times for modes without realtime data (`scheduledModes`).
+  const scheduledTrips = scheduledTripIds(routes, trips, scheduledModes);
   const { byTrip: stopTimes, untimedCount } = await collectStopTimes(
     streamCsvRows(input("stop_times.txt")),
     scheduledTrips,
@@ -105,12 +123,8 @@ export async function buildGtfs({
     stopTimes,
     stops: parseStops(await read("stops.txt"), usedStopIds),
     services: parseCalendars(await readOptional("calendar.txt"), await readOptional("calendar_dates.txt"), usedServiceIds),
+    scheduledModes,
   });
-
-  const modeCounts: Partial<Record<Mode, number>> = {};
-  for (const route of Object.values(routes)) {
-    modeCounts[route.mode] = (modeCounts[route.mode] ?? 0) + 1;
-  }
 
   const outputs: Record<string, number> = {};
   const files: [string, unknown][] = [

@@ -1,22 +1,29 @@
-// Saves a live sample of both TransLink realtime feeds as test fixtures and prints which
-// fields they populate. Usage: npm run feed:sample  (reads TRANSLINK_API_KEY from .env)
+// Saves a live sample of an agency's realtime feeds as test fixtures and prints which fields
+// they populate. Usage: npm run feed:sample -- <agencyId>
+// Writes tests/fixtures/realtime/<agencyId>/. API keys (if the agency needs one) come from .env.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getAgency } from "../lib/agencies";
 import { decodeFeed, fetchFeedBytes } from "../lib/realtime/fetchFeeds";
 import { summarizeFeeds } from "../lib/realtime/summarize";
 
-const OUT_DIR = "tests/fixtures/realtime";
-
 async function main() {
+  const [agencyId] = process.argv.slice(2);
+  if (!agencyId) throw new Error("Usage: npm run feed:sample -- <agencyId>");
+  const agency = getAgency(agencyId);
+  if (!agency.realtime) throw new Error(`${agency.name} has no realtime feeds configured`);
+  const outDir = path.join("tests/fixtures/realtime", agency.id);
+  const options = { agencyName: agency.name };
+
   const [positionBytes, tripUpdateBytes] = await Promise.all([
-    fetchFeedBytes("positions"),
-    fetchFeedBytes("tripUpdates"),
+    fetchFeedBytes(agency.realtime, "positions", options),
+    fetchFeedBytes(agency.realtime, "tripUpdates", options),
   ]);
 
-  await mkdir(OUT_DIR, { recursive: true });
-  await writeFile(path.join(OUT_DIR, "positions.pb"), positionBytes);
-  await writeFile(path.join(OUT_DIR, "tripupdates.pb"), tripUpdateBytes);
-  console.log(`Saved positions.pb (${positionBytes.length} B) and tripupdates.pb (${tripUpdateBytes.length} B) to ${OUT_DIR}`);
+  await mkdir(outDir, { recursive: true });
+  await writeFile(path.join(outDir, "positions.pb"), positionBytes);
+  await writeFile(path.join(outDir, "tripupdates.pb"), tripUpdateBytes);
+  console.log(`Saved positions.pb (${positionBytes.length} B) and tripupdates.pb (${tripUpdateBytes.length} B) to ${outDir}`);
 
   console.log(JSON.stringify(summarizeFeeds(decodeFeed(positionBytes), decodeFeed(tripUpdateBytes)), null, 2));
 }

@@ -7,7 +7,7 @@ interface Props {
   vehicleCount: number;
   lastUpdated: number | null;
   error: string | null;
-  /** Set when the SkyTrain/WCE/SeaBus schedule failed to load. */
+  /** Set when the schedule (modes with no realtime data) failed to load. */
   scheduleError?: string | null;
 }
 

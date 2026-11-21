@@ -80,7 +80,7 @@ describe("collectShapes", () => {
 
 const routes: RoutesById = {
   "10": { routeId: "10", shortName: "10", longName: "Granville", mode: "bus", color: "#4a90d9", hasCustomColor: false, textColor: "#ffffff" },
-  "2": { routeId: "2", shortName: "Expo Line", longName: "Expo Line", mode: "skytrain", color: "#0033a0", hasCustomColor: true, textColor: "#ffffff" },
+  "2": { routeId: "2", shortName: "Expo Line", longName: "Expo Line", mode: "metro", color: "#0033a0", hasCustomColor: true, textColor: "#ffffff" },
   "9": { routeId: "9", shortName: "9", longName: "Broadway", mode: "bus", color: "#4a90d9", hasCustomColor: false, textColor: "#ffffff" },
   "77": { routeId: "77", shortName: "77", longName: "No Trips", mode: "bus", color: "#4a90d9", hasCustomColor: false, textColor: "#ffffff" },
 };
@@ -132,7 +132,7 @@ describe("buildRoutesGeoJson", () => {
       routeId: "2",
       shortName: "Expo Line",
       longName: "Expo Line",
-      mode: "skytrain",
+      mode: "metro",
       color: "#0033a0",
       hasCustomColor: true,
     });

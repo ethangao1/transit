@@ -4,7 +4,7 @@ import type { Mode } from "@/lib/gtfs/types";
 import type { ScheduledVehicle } from "@/lib/schedule/positions";
 import { VEHICLE_LABEL_MIN_ZOOM } from "./vehicleLayers";
 
-// Scheduled vehicles (SkyTrain, WCE, SeaBus): no realtime data, positions come from the schedule.
+// Scheduled vehicles (modes with no realtime data, e.g. SkyTrain, WCE, SeaBus), positions come from the schedule.
 
 export const SCHEDULED_SOURCE_ID = "scheduled-vehicles";
 export const SCHEDULED_ICON_ID = "scheduled-vehicle";

@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { parseRoutes } from "../../scripts/gtfs/routes";
 import { parseTrips } from "../../scripts/gtfs/trips";
 
-const dir = path.join(import.meta.dirname, "../fixtures/gtfs");
-const { routes } = parseRoutes(readFileSync(path.join(dir, "routes.txt"), "utf8"));
+const dir = path.join(import.meta.dirname, "../fixtures/gtfs/translink");
+const { routes } = parseRoutes(readFileSync(path.join(dir, "routes.txt"), "utf8"), [715]);
 const { trips, skippedCount } = parseTrips(readFileSync(path.join(dir, "trips.txt"), "utf8"), routes);
 
 describe("parseTrips", () => {

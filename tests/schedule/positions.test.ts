@@ -58,7 +58,7 @@ const file: ScheduleFile = {
     wk: { days: "1111100", start: "20260907", end: "20270103", added: [], removed: [] },
     sun: { days: "0000001", start: "20260907", end: "20270103", added: [], removed: [] },
   },
-  routes: { expo: { shortName: "Expo Line", longName: "Expo Line", mode: "skytrain", color: "#0033a0" } },
+  routes: { expo: { shortName: "Expo Line", longName: "Expo Line", mode: "metro", color: "#0033a0" } },
   stops: [
     { id: "a", name: "South", lat: 49, lon: -123 },
     { id: "b", name: "Middle", lat: 49.036, lon: -123 },
@@ -84,7 +84,7 @@ describe("scheduledVehiclesAt", () => {
       tripId: "t1",
       routeId: "expo",
       label: "Expo Line",
-      mode: "skytrain",
+      mode: "metro",
       color: "#0033a0",
       headsign: "Expo Line To North",
       lon: -123,
@@ -112,7 +112,7 @@ describe("scheduledVehiclesAt", () => {
 
 describe("scheduledVehiclesAt on the real schedule.json", () => {
   const real = JSON.parse(
-    readFileSync(path.join(import.meta.dirname, "../../public/gtfs/schedule.json"), "utf8"),
+    readFileSync(path.join(import.meta.dirname, "../../public/gtfs/translink/schedule.json"), "utf8"),
   ) as ScheduleFile;
   const realPrepared = prepareSchedule(real);
   // A weekday at 08:30 within the feed's validity.
@@ -121,7 +121,7 @@ describe("scheduledVehiclesAt on the real schedule.json", () => {
   const vehicles = scheduledVehiclesAt(realPrepared, now);
 
   it("has trains on every SkyTrain line", () => {
-    const skytrainRoutes = Object.entries(real.routes).filter(([, r]) => r.mode === "skytrain");
+    const skytrainRoutes = Object.entries(real.routes).filter(([, r]) => r.mode === "metro");
     expect(skytrainRoutes.length).toBeGreaterThan(0);
     for (const [routeId] of skytrainRoutes) {
       expect(vehicles.filter((v) => v.routeId === routeId).length).toBeGreaterThan(0);

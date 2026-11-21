@@ -1,10 +1,14 @@
-// Usage: npm run schedule:now [-- <ISO time or epoch ms> [<schedule.json>]]
-// Prints how many scheduled vehicles (SkyTrain, WCE, SeaBus) are running, per line.
+// Usage: npm run schedule:now [-- <agencyId> [<ISO time or epoch ms>]]
+// Prints how many scheduled vehicles (the agency's scheduledModes) are running, per line.
+// The agency defaults to the first one in lib/agencies.
 import { readFileSync } from "node:fs";
+import path from "node:path";
+import { AGENCIES, getAgency } from "../lib/agencies";
 import { prepareSchedule, scheduledVehiclesAt } from "../lib/schedule/positions";
 import type { ScheduleFile } from "../lib/schedule/types";
 
-const [when, file = "public/gtfs/schedule.json"] = process.argv.slice(2);
+const [agencyId = AGENCIES[0].id, when] = process.argv.slice(2);
+const file = path.join(getAgency(agencyId).publicDir, "schedule.json");
 // An ISO time, or epoch milliseconds.
 const nowMs = !when ? Date.now() : /^\d+$/.test(when) ? Number(when) : Date.parse(when);
 if (!Number.isFinite(nowMs)) {

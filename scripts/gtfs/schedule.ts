@@ -1,6 +1,6 @@
 // Build stage: scheduled stop times for modes with no realtime data -> public/gtfs/schedule.json.
-// To extract more modes later (e.g. all of them, for stop arrivals or the Time Machine), change
-// SCHEDULED_MODES; an all-modes file will likely need splitting or a more compact format.
+// Which modes are included comes from the agency's config (`scheduledModes`). An all-modes file
+// (e.g. for stop arrivals or the Time Machine) will likely need splitting or a more compact format.
 import { cumulativeDistancesKm, distanceAlongShape } from "../../lib/geo/alongShape";
 import type { Mode, RoutesById, TripsById } from "../../lib/gtfs/types";
 import type {
@@ -13,9 +13,6 @@ import type {
 } from "../../lib/schedule/types";
 import { parseCsv, type CsvRow } from "./csv";
 import { pointsToLine, type ShapePoint } from "./shapes";
-
-/** Modes whose vehicles are shown from the schedule, because the realtime feed has none of them. */
-export const SCHEDULED_MODES: ReadonlySet<Mode> = new Set<Mode>(["skytrain", "rail", "ferry"]);
 
 /** "H:MM:SS" / "HH:MM:SS" (may exceed 24:00:00, may have spaces) -> seconds; null if invalid or empty. */
 export function parseGtfsTime(value: string | undefined): number | null {
@@ -142,6 +139,8 @@ export interface ScheduleInputs {
   stopTimes: Map<string, StopTimeRow[]>;
   stops: Map<string, ScheduleStop>;
   services: Record<string, ServiceCalendar>;
+  /** Modes to include (the agency's `scheduledModes`). */
+  scheduledModes: readonly Mode[];
 }
 
 export interface ScheduleStats {
@@ -157,12 +156,13 @@ export interface ScheduleStats {
   serviceCount: number;
 }
 
-/** Trip ids of `SCHEDULED_MODES` routes. */
-export function scheduledTripIds(routes: RoutesById, trips: TripsById): Set<string> {
+/** Trip ids of routes whose mode is in `modes`. */
+export function scheduledTripIds(routes: RoutesById, trips: TripsById, modes: readonly Mode[]): Set<string> {
+  const wanted = new Set(modes);
   const ids = new Set<string>();
   for (const [id, trip] of Object.entries(trips)) {
     const route = routes[trip.routeId];
-    if (route && SCHEDULED_MODES.has(route.mode)) ids.add(id);
+    if (route && wanted.has(route.mode)) ids.add(id);
   }
   return ids;
 }
@@ -209,7 +209,7 @@ export function buildSchedule(input: ScheduleInputs): { schedule: ScheduleFile; 
     return i;
   };
 
-  for (const tripId of scheduledTripIds(input.routes, input.trips)) {
+  for (const tripId of scheduledTripIds(input.routes, input.trips, input.scheduledModes)) {
     const trip = input.trips[tripId];
     const rows = input.stopTimes.get(tripId) ?? [];
     let shape = measured.get(trip.shapeId);

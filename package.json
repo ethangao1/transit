@@ -9,7 +9,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "gtfs:build": "tsx scripts/build-gtfs.ts",
-    "feed:sample": "tsx --env-file=.env scripts/fetch-feed-sample.ts",
+    "feed:sample": "tsx --env-file-if-exists=.env scripts/fetch-feed-sample.ts",
     "schedule:now": "tsx scripts/schedule-now.ts"
   },
   "dependencies": {

@@ -10,19 +10,32 @@ import {
   routeTypeToMode,
 } from "../../scripts/gtfs/routes";
 
-const fixture = readFileSync(path.join(import.meta.dirname, "../fixtures/gtfs/routes.txt"), "utf8");
+const fixture = readFileSync(path.join(import.meta.dirname, "../fixtures/gtfs/translink/routes.txt"), "utf8");
 
 describe("routeTypeToMode", () => {
   it("maps known GTFS route types", () => {
     expect(routeTypeToMode(3)).toBe("bus");
-    expect(routeTypeToMode(1)).toBe("skytrain");
+    expect(routeTypeToMode(1)).toBe("metro");
     expect(routeTypeToMode(2)).toBe("rail");
     expect(routeTypeToMode(4)).toBe("ferry");
+    expect(routeTypeToMode(0)).toBe("tram");
+  });
+
+  it("maps extended route types by hundred", () => {
+    expect(routeTypeToMode(100)).toBe("rail");
+    expect(routeTypeToMode(109)).toBe("rail");
+    expect(routeTypeToMode(401)).toBe("metro");
+    expect(routeTypeToMode(700)).toBe("bus");
+    expect(routeTypeToMode(715)).toBe("bus");
+    expect(routeTypeToMode(900)).toBe("tram");
+    expect(routeTypeToMode(1000)).toBe("ferry");
   });
 
   it("maps unknown types to other", () => {
-    expect(routeTypeToMode(0)).toBe("other");
-    expect(routeTypeToMode(999)).toBe("other");
+    expect(routeTypeToMode(5)).toBe("other");
+    expect(routeTypeToMode(200)).toBe("other");
+    expect(routeTypeToMode(1100)).toBe("other");
+    expect(routeTypeToMode(-1)).toBe("other");
     expect(routeTypeToMode(NaN)).toBe("other");
   });
 });
@@ -71,7 +84,19 @@ describe("parseCsv", () => {
 });
 
 describe("parseRoutes", () => {
-  const { routes, routeTypeCounts, excludedRouteIds } = parseRoutes(fixture);
+  const { routes, routeTypeCounts, excludedRouteIds } = parseRoutes(fixture, [715]);
+
+  it("keeps every route type when nothing is excluded", () => {
+    const all = parseRoutes(fixture);
+    expect(all.routes.HD).toMatchObject({ mode: "bus" });
+    expect(all.excludedRouteIds).toEqual([]);
+  });
+
+  it("excludes whichever route types it is given", () => {
+    const noFerry = parseRoutes(fixture, [4, 715]);
+    expect(Object.values(noFerry.routes).some((r) => r.mode === "ferry")).toBe(false);
+    expect(noFerry.excludedRouteIds).toContain("HD");
+  });
 
   it("excludes HandyDART (route_type 715)", () => {
     expect(routes.HD).toBeUndefined();
@@ -101,7 +126,7 @@ describe("parseRoutes", () => {
   });
 
   it("handles SkyTrain, West Coast Express and SeaBus", () => {
-    expect(routes["30053"]).toMatchObject({ shortName: "Expo Line", mode: "skytrain", color: "#0033a0" });
+    expect(routes["30053"]).toMatchObject({ shortName: "Expo Line", mode: "metro", color: "#0033a0" });
     expect(routes["6770"]).toMatchObject({ shortName: "WCE", mode: "rail", color: "#87189d" });
     expect(routes["6771"]).toMatchObject({ shortName: "SeaBus", mode: "ferry", textColor: "#ffffff" });
   });

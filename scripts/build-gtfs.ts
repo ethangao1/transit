@@ -1,8 +1,10 @@
-// Usage: npm run gtfs:build [-- <inputDir> <dataDir> <publicDir>]
-// Defaults: google_transit -> data/gtfs (server-only) + public/gtfs (served to the browser).
-// Rerun whenever TransLink publishes a new GTFS.
+// Usage: npm run gtfs:build [-- <agencyId>]
+// Builds one agency, or every agency in lib/agencies when no id is given:
+// gtfs-static/<id>/ -> data/gtfs/<id>/ (server-only) + public/gtfs/<id>/ (served to the browser).
+// Rerun whenever an agency publishes a new GTFS.
 import { gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
+import { AGENCIES, getAgency, modeLabel, type AgencyConfig } from "../lib/agencies";
 import { buildGtfs } from "./gtfs/build";
 
 function formatBytes(bytes: number): string {
@@ -11,17 +13,23 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
 }
 
-async function main() {
-  const [inputDir = "google_transit", dataDir = "data/gtfs", publicDir = "public/gtfs"] =
-    process.argv.slice(2);
-  const result = await buildGtfs({ inputDir, dataDir, publicDir });
+async function buildAgency(agency: AgencyConfig) {
+  const { staticDir: inputDir, dataDir, publicDir } = agency;
+  console.log(`== ${agency.name} (${agency.id}): ${inputDir}`);
+  const result = await buildGtfs({
+    inputDir,
+    dataDir,
+    publicDir,
+    excludedRouteTypes: agency.excludedRouteTypes,
+    scheduledModes: agency.scheduledModes,
+  });
 
   console.log(`GTFS feed ${result.meta.feedVersion} (${result.meta.feedStartDate}–${result.meta.feedEndDate})`);
   console.log(`Routes: ${result.routeCount}`);
   console.log("  by mode:", result.modeCounts);
   console.log("  by route_type:", result.routeTypeCounts);
   if (result.excludedRouteIds.length > 0) {
-    console.log(`  excluded (HandyDART etc.): ${result.excludedRouteIds.join(", ")}`);
+    console.log(`  excluded (route_type ${agency.excludedRouteTypes.join(", ")}): ${result.excludedRouteIds.join(", ")}`);
   }
   console.log(`Trips: ${result.tripCount} (skipped ${result.skippedTripCount} on excluded routes)`);
   console.log(
@@ -33,7 +41,7 @@ async function main() {
   }
   const s = result.schedule;
   console.log(
-    `Schedule (SkyTrain, WCE, SeaBus): ${s.tripCount} trips, ${s.stopTimeCount} stop times, ` +
+    `Schedule (${agency.scheduledModes.map((m) => modeLabel(agency, m)).join(", ") || "none"}): ${s.tripCount} trips, ${s.stopTimeCount} stop times, ` +
       `${s.stopCount} stops, ${s.serviceCount} services`,
   );
   console.log(
@@ -48,6 +56,12 @@ async function main() {
     const gz = file.startsWith(publicDir) ? ` (gzip ${formatBytes(gzipSync(readFileSync(file)).length)})` : "";
     console.log(`  ${file}  ${formatBytes(size)}${gz}`);
   }
+}
+
+async function main() {
+  const [id] = process.argv.slice(2);
+  const agencies = id ? [getAgency(id)] : AGENCIES;
+  for (const agency of agencies) await buildAgency(agency);
 }
 
 main().catch((err) => {

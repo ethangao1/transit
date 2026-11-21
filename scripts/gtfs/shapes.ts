@@ -8,7 +8,7 @@ import type { CsvRow } from "./csv";
 export const COORD_PRECISION = 5;
 
 /** Draw order in the output: buses first so rail and ferry sit on top by default. */
-const MODE_ORDER: Record<Mode, number> = { bus: 0, other: 1, ferry: 2, rail: 3, skytrain: 4 };
+const MODE_ORDER: Record<Mode, number> = { bus: 0, other: 1, ferry: 2, rail: 3, tram: 4, metro: 5 };
 
 export type ShapesById = Map<string, Position[]>;
 

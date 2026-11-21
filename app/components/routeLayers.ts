@@ -1,20 +1,13 @@
 import type { ExpressionSpecification, FilterSpecification, LineLayerSpecification } from "maplibre-gl";
+import type { AgencyConfig } from "@/lib/agencies";
 import type { Mode } from "@/lib/gtfs/types";
 
-/** Display names for mode toggles. */
-export const MODE_LABELS: Record<Mode, string> = {
-  bus: "Bus",
-  skytrain: "SkyTrain",
-  rail: "West Coast Express",
-  ferry: "SeaBus",
-  other: "Other",
-};
-
-/** Toggle order. */
-export const MODE_ORDER: readonly Mode[] = ["bus", "skytrain", "ferry", "rail", "other"];
-
 export const ROUTES_SOURCE_ID = "routes";
-export const ROUTES_URL = "/gtfs/routes.geojson";
+
+/** URL of an agency's routes.geojson (built into public/gtfs/<id>/). */
+export function routesUrl(agency: Pick<AgencyConfig, "publicUrl">): string {
+  return `${agency.publicUrl}/routes.geojson`;
+}
 
 /**
  * Route layer tiers, bottom to top. Each tier is its own MapLibre layer, so the draw order
@@ -22,9 +15,9 @@ export const ROUTES_URL = "/gtfs/routes.geojson";
  */
 export const ROUTE_LAYER_IDS = {
   bus: "routes-bus", // regular buses (default colour)
-  busCustom: "routes-bus-custom", // buses with their own colour (RapidBus, 99 B-Line)
-  rail: "routes-rail", // West Coast Express
-  skytrainFerry: "routes-skytrain-ferry", // SkyTrain and SeaBus
+  busCustom: "routes-bus-custom", // buses with their own colour (e.g. RapidBus, 99 B-Line)
+  rail: "routes-rail", // commuter rail (e.g. West Coast Express)
+  metroFerry: "routes-metro-ferry", // metro, tram and ferry (e.g. SkyTrain, SeaBus)
   selected: "routes-selected", // currently selected route(s), always on top
 } as const;
 
@@ -39,7 +32,7 @@ const TIER_FILTERS: Record<TierKey, FilterSpecification> = {
   bus: ["any", ["all", isBus, ["!", hasCustomColor]], ["==", mode, "other"]],
   busCustom: ["all", isBus, hasCustomColor],
   rail: ["==", mode, "rail"],
-  skytrainFerry: ["in", mode, ["literal", ["skytrain", "ferry"]]],
+  metroFerry: ["in", mode, ["literal", ["metro", "tram", "ferry"]]],
 };
 
 /** Route tier layer ids with their base filters (excludes the selected layer). */
@@ -104,7 +97,7 @@ export const ROUTE_LAYERS: LineLayerSpecification[] = [
   lineLayer(ROUTE_LAYER_IDS.bus, TIER_FILTERS.bus, widthByZoom(1.2, 4), 0.75),
   lineLayer(ROUTE_LAYER_IDS.busCustom, TIER_FILTERS.busCustom, widthByZoom(2, 5.5), 0.9),
   lineLayer(ROUTE_LAYER_IDS.rail, TIER_FILTERS.rail, widthByZoom(2.8, 6.4), 0.95),
-  lineLayer(ROUTE_LAYER_IDS.skytrainFerry, TIER_FILTERS.skytrainFerry, widthByZoom(2.8, 6.4), 0.95),
+  lineLayer(ROUTE_LAYER_IDS.metroFerry, TIER_FILTERS.metroFerry, widthByZoom(2.8, 6.4), 0.95),
   // Selection isn't implemented yet: this layer starts empty. To select routes later, call
   // map.setFilter(ROUTE_LAYER_IDS.selected, selectedRoutesFilter(ids)) and adjust its paint.
   lineLayer(ROUTE_LAYER_IDS.selected, selectedRoutesFilter([]), widthByZoom(4, 9), 1),

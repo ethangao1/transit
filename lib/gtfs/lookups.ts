@@ -1,4 +1,4 @@
-// Loads the generated static GTFS lookups (data/gtfs/*.json) once per process.
+// Loads an agency's generated static GTFS lookups (data/gtfs/<agency>/*.json) once per process.
 // Plain Node, no Next.js imports, so a standalone push server can reuse it.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -9,8 +9,6 @@ export interface GtfsLookups {
   trips: TripsById;
   meta: FeedMeta;
 }
-
-export const DEFAULT_DATA_DIR = path.join(process.cwd(), "data", "gtfs");
 
 const cache = new Map<string, Promise<GtfsLookups>>();
 
@@ -27,8 +25,19 @@ async function load(dir: string): Promise<GtfsLookups> {
   return { routes, trips, meta };
 }
 
-/** Returns the lookups for `dir`, reading the files only on the first call. */
-export function getLookups(dir: string = DEFAULT_DATA_DIR): Promise<GtfsLookups> {
+/**
+ * Absolute path of an agency's data dir (`AgencyConfig.dataDir`, i.e. data/gtfs/<id>).
+ * Spelled out with literal segments so Next's file tracing only includes data/gtfs.
+ */
+export function agencyDataDir(agencyId: string): string {
+  return path.join(process.cwd(), "data", "gtfs", agencyId);
+}
+
+/**
+ * Returns the lookups in `dir` (e.g. agencyDataDir(id)), reading the files only on the first
+ * call. Lookups are per agency, because GTFS ids collide across agencies.
+ */
+export function getLookups(dir: string): Promise<GtfsLookups> {
   let entry = cache.get(dir);
   if (!entry) {
     entry = load(dir);

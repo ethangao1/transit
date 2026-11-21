@@ -19,7 +19,7 @@ const train: ScheduledVehicle = {
   tripId: "15521851",
   routeId: "30053",
   label: "Expo Line",
-  mode: "skytrain",
+  mode: "metro",
   color: "#0033a0",
   headsign: "Expo Line To King George",
   lon: -122.95,
@@ -35,7 +35,7 @@ describe("scheduledToGeoJson", () => {
         type: "Feature",
         id: "15521851",
         geometry: { type: "Point", coordinates: [-122.95, 49.21] },
-        properties: { id: "15521851", label: "Expo Line", mode: "skytrain", color: "#0033a0", bearing: 123.4 },
+        properties: { id: "15521851", label: "Expo Line", mode: "metro", color: "#0033a0", bearing: 123.4 },
       },
     ]);
   });

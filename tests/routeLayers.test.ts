@@ -42,8 +42,10 @@ describe("route layer tiers", () => {
     regularBus: feature("6612", "bus", false),
     rapidBus: feature("37807", "bus", true),
     wce: feature("6770", "rail", true),
-    skytrain: feature("30053", "skytrain", true),
+    metro: feature("30053", "metro", true),
     seabus: feature("6771", "ferry", true),
+    streetcar: feature("504", "tram", true),
+    other: feature("x", "other", false),
   };
 
   /** Ids of the layers whose filter matches the feature. */
@@ -53,12 +55,12 @@ describe("route layer tiers", () => {
       return featureFilter(filter as FilterSpecification, `layers[${l.id}].filter`).filter({ zoom: 12 }, f);
     }).map((l) => l.id);
 
-  it("orders layers bottom to top: bus, custom-colour bus, WCE, SkyTrain/SeaBus, selected", () => {
+  it("orders layers bottom to top: bus, custom-colour bus, rail, metro/tram/ferry, selected", () => {
     expect(ROUTE_LAYERS.map((l) => l.id)).toEqual([
       ROUTE_LAYER_IDS.bus,
       ROUTE_LAYER_IDS.busCustom,
       ROUTE_LAYER_IDS.rail,
-      ROUTE_LAYER_IDS.skytrainFerry,
+      ROUTE_LAYER_IDS.metroFerry,
       ROUTE_LAYER_IDS.selected,
     ]);
   });
@@ -67,8 +69,10 @@ describe("route layer tiers", () => {
     expect(layersFor(routes.regularBus)).toEqual([ROUTE_LAYER_IDS.bus]);
     expect(layersFor(routes.rapidBus)).toEqual([ROUTE_LAYER_IDS.busCustom]);
     expect(layersFor(routes.wce)).toEqual([ROUTE_LAYER_IDS.rail]);
-    expect(layersFor(routes.skytrain)).toEqual([ROUTE_LAYER_IDS.skytrainFerry]);
-    expect(layersFor(routes.seabus)).toEqual([ROUTE_LAYER_IDS.skytrainFerry]);
+    expect(layersFor(routes.metro)).toEqual([ROUTE_LAYER_IDS.metroFerry]);
+    expect(layersFor(routes.seabus)).toEqual([ROUTE_LAYER_IDS.metroFerry]);
+    expect(layersFor(routes.streetcar)).toEqual([ROUTE_LAYER_IDS.metroFerry]);
+    expect(layersFor(routes.other)).toEqual([ROUTE_LAYER_IDS.bus]);
   });
 
   it("starts with an empty selected layer", () => {
@@ -82,13 +86,13 @@ describe("route layer tiers", () => {
     const matches = (filter: FilterSpecification, f: (typeof routes)[keyof typeof routes]) =>
       featureFilter(filter, "layers[x].filter").filter({ zoom: 12 }, f);
 
-    const noBus = tierFilterForModes(tier(ROUTE_LAYER_IDS.bus), ["skytrain", "ferry", "rail"]);
+    const noBus = tierFilterForModes(tier(ROUTE_LAYER_IDS.bus), ["metro", "ferry", "rail"]);
     expect(matches(noBus, routes.regularBus)).toBe(false);
     const busOnly = tierFilterForModes(tier(ROUTE_LAYER_IDS.bus), ["bus"]);
     expect(matches(busOnly, routes.regularBus)).toBe(true);
     expect(matches(busOnly, routes.rapidBus)).toBe(false); // still its own tier
-    expect(matches(tierFilterForModes(tier(ROUTE_LAYER_IDS.skytrainFerry), ["ferry"]), routes.skytrain)).toBe(false);
-    expect(matches(tierFilterForModes(tier(ROUTE_LAYER_IDS.skytrainFerry), ["ferry"]), routes.seabus)).toBe(true);
+    expect(matches(tierFilterForModes(tier(ROUTE_LAYER_IDS.metroFerry), ["ferry"]), routes.metro)).toBe(false);
+    expect(matches(tierFilterForModes(tier(ROUTE_LAYER_IDS.metroFerry), ["ferry"]), routes.seabus)).toBe(true);
     expect(matches(tierFilterForModes(tier(ROUTE_LAYER_IDS.rail), []), routes.wce)).toBe(false);
   });
 
@@ -99,7 +103,7 @@ describe("route layer tiers", () => {
 
   it("selectedRoutesFilter matches only the given route ids", () => {
     expect(layersFor(routes.regularBus, ["6612"])).toContain(ROUTE_LAYER_IDS.selected);
-    expect(layersFor(routes.skytrain, ["6612"])).not.toContain(ROUTE_LAYER_IDS.selected);
+    expect(layersFor(routes.metro, ["6612"])).not.toContain(ROUTE_LAYER_IDS.selected);
   });
 });
 
@@ -113,9 +117,9 @@ describe("vehicleFilterForModes", () => {
   });
 
   it("hides vehicles of hidden modes but always shows unknown-route vehicles", () => {
-    const filter = vehicleFilterForModes(["skytrain"])!;
+    const filter = vehicleFilterForModes(["metro"])!;
     expect(matches(filter, "bus")).toBe(false);
-    expect(matches(filter, "skytrain")).toBe(true);
+    expect(matches(filter, "metro")).toBe(true);
     expect(matches(filter, "unknown")).toBe(true);
     expect(matches(vehicleFilterForModes([])!, "bus")).toBe(false);
   });
