@@ -65,4 +65,14 @@ describe("TTC static data", () => {
     expect(modes.has("tram")).toBe(true);
     expect(modes.has("metro")).toBe(false);
   });
+
+  it("gives delays from predicted times for most vehicles with a known trip", async () => {
+    const lookups = await getLookups(agencyDataDir("ttc"));
+    const vehicles = buildVehicles(positions, tripUpdates, lookups).filter((v) => v.tripId && lookups.trips[v.tripId]);
+    const withDelay = vehicles.filter((v) => v.delaySec !== null);
+    expect(withDelay.length / vehicles.length).toBeGreaterThan(0.8);
+    // Plausible: within an hour either way for almost all of them.
+    const plausible = withDelay.filter((v) => Math.abs(v.delaySec!) < 3600);
+    expect(plausible.length / withDelay.length).toBeGreaterThan(0.98);
+  });
 });

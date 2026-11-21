@@ -11,7 +11,9 @@ import {
   parseStops,
   scheduledTripIds,
   type ScheduleStats,
+  type StopTimeRow,
 } from "./schedule";
+import { buildTripStopTimes } from "./stopTimes";
 import { buildRoutesGeoJson, collectShapePoints, shapesFromPoints, streamCsvRows } from "./shapes";
 import { parseTrips } from "./trips";
 
@@ -49,7 +51,7 @@ export interface BuildResult {
 }
 
 /** Feed info from feed_info.txt; pass "" when the file is missing (all fields empty). */
-export function parseFeedInfo(csvText: string, builtAt: Date, modes: Mode[]): FeedMeta {
+export function parseFeedInfo(csvText: string, builtAt: Date, modes: Mode[], timezone: string): FeedMeta {
   const row = (csvText ? parseCsv(csvText)[0] : undefined) ?? {};
   return {
     feedVersion: row.feed_version ?? "",
@@ -57,6 +59,7 @@ export function parseFeedInfo(csvText: string, builtAt: Date, modes: Mode[]): Fe
     feedEndDate: row.feed_end_date ?? "",
     builtAt: builtAt.toISOString(),
     modes,
+    timezone,
   };
 }
 
@@ -104,19 +107,28 @@ export async function buildGtfs({
   for (const route of Object.values(routes)) {
     modeCounts[route.mode] = (modeCounts[route.mode] ?? 0) + 1;
   }
-  const meta = parseFeedInfo(feedInfo, builtAt, MODE_ORDER.filter((m) => modeCounts[m]));
+  const timezone = parseAgencyTimezone(await read("agency.txt"));
+  const meta = parseFeedInfo(feedInfo, builtAt, MODE_ORDER.filter((m) => modeCounts[m]), timezone);
 
-  // Schedule stage: stop times for modes without realtime data (`scheduledModes`).
+  // Stop times, read in one pass: `scheduledModes` trips go to schedule.json (browser), every
+  // other trip to stoptimes.json (server), for delays when a feed sends only predicted times.
   const scheduledTrips = scheduledTripIds(routes, trips, scheduledModes);
-  const { byTrip: stopTimes, untimedCount } = await collectStopTimes(
+  const realtimeTrips = new Set(Object.keys(trips).filter((id) => !scheduledTrips.has(id)));
+  const { byTrip: allStopTimes, untimedCount } = await collectStopTimes(
     streamCsvRows(input("stop_times.txt")),
-    scheduledTrips,
+    new Set([...scheduledTrips, ...realtimeTrips]),
   );
+  const stopTimes = new Map<string, StopTimeRow[]>();
+  for (const id of scheduledTrips) {
+    const rows = allStopTimes.get(id);
+    if (rows) stopTimes.set(id, rows);
+  }
+  const tripStopTimes = buildTripStopTimes(allStopTimes, realtimeTrips);
   const usedStopIds = new Set([...stopTimes.values()].flatMap((rows) => rows.map((r) => r.stopId)));
   const usedServiceIds = new Set([...scheduledTrips].map((id) => trips[id].serviceId));
   const { schedule, stats: scheduleStats } = buildSchedule({
     feedVersion: meta.feedVersion,
-    timezone: parseAgencyTimezone(await read("agency.txt")),
+    timezone,
     routes,
     trips,
     shapePoints,
@@ -131,6 +143,7 @@ export async function buildGtfs({
     [path.join(dataDir, "routes.json"), routes],
     [path.join(dataDir, "trips.json"), trips],
     [path.join(dataDir, "meta.json"), meta],
+    [path.join(dataDir, "stoptimes.json"), tripStopTimes],
     [path.join(publicDir, "routes.geojson"), geojson],
     [path.join(publicDir, "schedule.json"), schedule],
   ];

@@ -2,11 +2,13 @@
 // Plain Node, no Next.js imports, so a standalone push server can reuse it.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { FeedMeta, RoutesById, TripsById } from "./types";
+import type { FeedMeta, RoutesById, StopTimesById, TripsById } from "./types";
 
 export interface GtfsLookups {
   routes: RoutesById;
   trips: TripsById;
+  /** Scheduled times of every realtime trip (stoptimes.json). */
+  stopTimes: StopTimesById;
   meta: FeedMeta;
 }
 
@@ -17,12 +19,13 @@ async function readJson<T>(file: string): Promise<T> {
 }
 
 async function load(dir: string): Promise<GtfsLookups> {
-  const [routes, trips, meta] = await Promise.all([
+  const [routes, trips, stopTimes, meta] = await Promise.all([
     readJson<RoutesById>(path.join(dir, "routes.json")),
     readJson<TripsById>(path.join(dir, "trips.json")),
+    readJson<StopTimesById>(path.join(dir, "stoptimes.json")),
     readJson<FeedMeta>(path.join(dir, "meta.json")),
   ]);
-  return { routes, trips, meta };
+  return { routes, trips, stopTimes, meta };
 }
 
 /**

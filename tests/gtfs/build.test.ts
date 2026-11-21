@@ -43,7 +43,7 @@ describe("buildGtfs (end to end on fixtures)", () => {
     expect(result.shapeCount).toBe(4); // unused shape 999999 is skipped
     expect(result.routeFeatureCount).toBe(3);
     expect(result.routesWithoutShapes.sort()).toEqual(["37807", "6770", "6771"]);
-    expect(Object.keys(result.outputs)).toHaveLength(5);
+    expect(Object.keys(result.outputs)).toHaveLength(6);
   });
 
   it("writes routes.json", async () => {
@@ -71,7 +71,23 @@ describe("buildGtfs (end to end on fixtures)", () => {
       feedEndDate: "20270103",
       builtAt: "2026-11-18T12:00:00.000Z",
       modes: ["bus", "metro", "ferry", "rail"],
+      timezone: "America/Vancouver",
     });
+  });
+
+  it("writes stoptimes.json with every stop's scheduled times for realtime trips only", async () => {
+    const stopTimes = await readJson(path.join(dataDir, "stoptimes.json"));
+    const trips = await readJson(path.join(dataDir, "trips.json"));
+    const schedule = await readJson(path.join(publicDir, "schedule.json"));
+    const scheduledIds = new Set(schedule.trips.map((t: { id: string }) => t.id));
+    expect(Object.keys(stopTimes).length).toBeGreaterThan(0);
+    for (const [id, t] of Object.entries(stopTimes) as [string, { seq: number[]; stops: string[]; arr: number[] }][]) {
+      expect(trips[id]).toBeDefined();
+      expect(scheduledIds.has(id)).toBe(false);
+      expect(t.stops.length).toBe(t.seq.length);
+      expect(t.arr.length).toBe(t.seq.length);
+      expect([...t.seq].sort((a, b) => a - b)).toEqual(t.seq);
+    }
   });
 
   it("writes schedule.json for SkyTrain/WCE/SeaBus trips only", async () => {
@@ -183,6 +199,7 @@ describe("buildGtfs options", () => {
       feedEndDate: "",
       builtAt: "2026-11-18T12:00:00.000Z",
       modes: ["bus", "metro", "ferry", "rail"],
+      timezone: "America/Vancouver",
     });
     expect(warn).toHaveBeenCalledOnce();
     expect(warn.mock.calls[0][0]).toContain("feed_info.txt");

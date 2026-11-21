@@ -424,3 +424,10 @@ Detailed plan (requirements with the user's answers, design, Tasks 1–8): [`mul
 - **`schedule:now -- ttc`:** Thu 19 Nov 2026 08:30 → 108 trains (Line 1: 62, Line 2: 44, Line 4: 2; Line 4 runs every ~5.5 min with 8.4-min trips and no terminal dwell, so 2–3 trains at a time); Sun 22 Nov 10:00 → 54.
 - **Tests added:** TTC config and fixtures (`tests/realtime/ttc.test.ts`: decode, bearings, `time` without `delay`, >95 % trip_id match, bus + tram in the feed, no metro), real TTC routes include metro and tram, `TTC_NOTICE` text, TTC schedule has trains on Lines 1, 2 and 4 inside Toronto.
 - Task 4 is DONE apart from delays, which are Task 4b.
+
+#### Multi-agency Task 4b — DONE
+
+- **Build:** one pass over `stop_times.txt` now feeds both `schedule.json` (`scheduledModes` trips) and a new server-only `data/gtfs/<id>/stoptimes.json` with every other trip's scheduled times at every stop: `{ seq[], stops[], arr[], dep? }`, seconds since service-day start, copied from the source (no offsets). `meta.json` gains `timezone` (from `agency.txt`). Code: `scripts/gtfs/stopTimes.ts`.
+- **Sizes:** TransLink 57,239 trips, 29.4 MB; TTC 99,318 trips, 52.6 MB (17.1 MB gzip). Both loaded in one Node process: ~191 MB heap, ~424 MB RSS. Full `gtfs:build` (both agencies): 16.4 s, peak ~1.66 GB RSS. Both files are committed like the other outputs; the TTC one is over GitHub's 50 MB warning size (no remote is set up yet).
+- **Merge:** `selectDelay(update, seq, schedule?)` takes the first stop update at/after the vehicle's stop that has a `delay`, or else a predicted `time` that can be matched to the timetable (by `stop_sequence`, else `stop_id`). `delayFromTime` uses the trip's `start_date` when the feed gives one, otherwise the service day (predicted local date ± 1) that puts the scheduled time closest to the prediction. Generic GTFS-realtime handling; agencies that send `delay` (TransLink) behave as before.
+- **Fixture results:** TTC 1,112 of 1,540 vehicles get a delay (median +58 s, 5th–95th percentile −352 s to +975 s). TransLink 603 of 708 (median +7 s), as before.

@@ -1,6 +1,6 @@
 # Multi-agency map (TransLink + TTC): plan
 
-Status: Tasks 1–4 done; Tasks 4b–8 not started. Tasks 1–8 below run in order. Findings go into `docs/PLAN.md` as each task finishes.
+Status: Tasks 1–4b done; Tasks 5–8 not started. Tasks 1–8 below run in order. Findings go into `docs/PLAN.md` as each task finishes.
 
 ## Problem statement
 

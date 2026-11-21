@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { agencyDataDir, getLookups } from "../../lib/gtfs/lookups";
 import type { RoutesById, TripsById } from "../../lib/gtfs/types";
 import { decodeFeed } from "../../lib/realtime/fetchFeeds";
-import { buildVehicles, findTripUpdate, indexTripUpdates, selectDelay } from "../../lib/realtime/merge";
+import { buildVehicles, delayFromTime, findTripUpdate, indexTripUpdates, selectDelay } from "../../lib/realtime/merge";
+import { serviceDayStartMs } from "../../lib/schedule/serviceDays";
 
 const { FeedMessage, TripUpdate } = GtfsRealtimeBindings.transit_realtime;
 
@@ -226,6 +227,7 @@ describe("getLookups", () => {
       await writeFile(path.join(dir, "routes.json"), JSON.stringify(routes));
       await writeFile(path.join(dir, "trips.json"), JSON.stringify(trips));
       await writeFile(path.join(dir, "meta.json"), JSON.stringify({ feedVersion: "X" }));
+      await writeFile(path.join(dir, "stoptimes.json"), JSON.stringify({}));
       const first = await getLookups(dir);
       expect(first.routes["6641"].shortName).toBe("99");
       expect(await getLookups(dir)).toBe(first);
@@ -238,5 +240,67 @@ describe("getLookups", () => {
     const dir = path.join(tmpdir(), `missing-lookups-${Date.now()}`);
     await expect(getLookups(dir)).rejects.toThrow();
     await expect(getLookups(dir)).rejects.toThrow();
+  });
+});
+
+describe("delays from predicted times (feeds without `delay`)", () => {
+  const TZ = "America/Toronto";
+  // Thu 19 Nov 2026 service day; scheduled arrivals at 08:00:00, 08:05:00 and 08:10:00.
+  const day = serviceDayStartMs("20261119", TZ) / 1000;
+  const times = { seq: [1, 2, 3], stops: ["A", "B", "C"], arr: [28800, 29100, 29400] };
+  const schedule = { times, timezone: TZ };
+  const update = (stus: object[], extra: object = {}) =>
+    indexTripUpdates(feed([updateEntity("T", stus, extra)])).get("T")![0];
+  const at = (stopSequence: number, sec: number, kind: "arrival" | "departure" = "arrival") => ({
+    stopSequence,
+    [kind]: { time: day + sec },
+  });
+
+  it("computes predicted time minus scheduled time", () => {
+    expect(selectDelay(update([at(2, 29100 + 90)]), 2, schedule)).toBe(90);
+    expect(selectDelay(update([at(2, 29100 - 30)]), 2, schedule)).toBe(-30);
+  });
+
+  it("uses the first update at or after the vehicle's stop", () => {
+    expect(selectDelay(update([at(1, 28800 + 10), at(2, 29100 + 60), at(3, 29400 + 120)]), 2, schedule)).toBe(60);
+  });
+
+  it("uses the departure time and scheduled departure when there's no arrival", () => {
+    const withDep = { times: { ...times, dep: [28830, 29130, 29430] }, timezone: TZ };
+    expect(selectDelay(update([at(1, 28830 + 45, "departure")]), 1, withDep)).toBe(45);
+  });
+
+  it("still prefers `delay` when the feed sends it", () => {
+    expect(selectDelay(update([{ stopSequence: 2, arrival: { delay: 15, time: day + 29100 + 999 } }]), 2, schedule)).toBe(15);
+  });
+
+  it("matches by stop_id when there's no stop_sequence", () => {
+    expect(selectDelay(update([{ stopId: "C", arrival: { time: day + 29400 + 75 } }]), null, schedule)).toBe(75);
+  });
+
+  it("returns null for an unknown stop, or without a schedule", () => {
+    expect(selectDelay(update([at(9, 29100)]), null, schedule)).toBeNull();
+    expect(selectDelay(update([at(2, 29100 + 90)]), 2, null)).toBeNull();
+  });
+
+  it("places times after midnight on the previous service day", () => {
+    // 25:10:00 on the 19th = 01:10 on the 20th; predicted 01:12.
+    const predicted = serviceDayStartMs("20261120", TZ) / 1000 + 4320;
+    expect(delayFromTime(predicted, 25 * 3600 + 600, TZ)).toBe(120);
+  });
+
+  it("measures from noon − 12 h on DST change days", () => {
+    // Sun 1 Nov 2026: clocks go back at 02:00 in Toronto, so noon − 12 h is 23:00 the day before.
+    const start = serviceDayStartMs("20261101", TZ) / 1000;
+    expect(delayFromTime(start + 10 * 3600 + 60, 10 * 3600, TZ)).toBe(60);
+    expect(delayFromTime(start + 10 * 3600 + 60, 10 * 3600, TZ, "20261101")).toBe(60);
+  });
+
+  it("uses the trip's start_date when given", () => {
+    const tomorrow = serviceDayStartMs("20261120", TZ) / 1000;
+    // Without start_date, 08:00 on the 20th is read as the 20th's trip (on time);
+    // with start_date = 19th it is a day late.
+    expect(delayFromTime(tomorrow + 28800, 28800, TZ)).toBe(0);
+    expect(delayFromTime(tomorrow + 28800, 28800, TZ, "20261119")).toBe(86400);
   });
 });

@@ -15,7 +15,8 @@ const env = { TRANSLINK_API_KEY: SECRET };
 const lookups = async (): Promise<GtfsLookups> => ({
   routes: {},
   trips: {},
-  meta: { feedVersion: "T", feedStartDate: "", feedEndDate: "", builtAt: "", modes: [] },
+  meta: { feedVersion: "T", feedStartDate: "", feedEndDate: "", builtAt: "", modes: [], timezone: "America/Vancouver" },
+  stopTimes: {},
 });
 
 const feedFetch = vi.fn<typeof fetch>(async (url) =>

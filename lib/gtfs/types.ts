@@ -56,4 +56,24 @@ export interface FeedMeta {
   builtAt: string;
   /** Modes with at least one route in the data, in MODE_ORDER. */
   modes: Mode[];
+  /** agency_timezone (IANA), used to place scheduled times on a service day. */
+  timezone: string;
 }
+
+/**
+ * Scheduled times of one trip, copied from stop_times.txt for every stop (no offsets).
+ * Times are seconds since the start of the service day ("noon − 12 h"); they can exceed 86400.
+ */
+export interface TripStopTimes {
+  /** stop_sequence of each stop, ascending. */
+  seq: number[];
+  /** stop_id of each stop. */
+  stops: string[];
+  /** Arrival at each stop. */
+  arr: number[];
+  /** Departure at each stop. Omitted when every departure equals its arrival. */
+  dep?: number[];
+}
+
+/** data/gtfs/<id>/stoptimes.json: scheduled times of every trip shown from realtime data. */
+export type StopTimesById = Record<string, TripStopTimes>;
