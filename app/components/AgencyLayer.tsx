@@ -13,7 +13,14 @@ import { routeTierFilters, tierFilterForModes } from "./routeLayers";
 import { scheduledIds, scheduledLayers, scheduledToGeoJson } from "./scheduledLayers";
 import { useScheduledVehicles } from "./useScheduledVehicles";
 import { useVehicles } from "./useVehicles";
-import { mapFeatureId, vehicleFilterForModes, vehicleIds, vehicleLayers, vehiclesToGeoJson } from "./vehicleLayers";
+import {
+  mapFeatureId,
+  vehicleFilterForModes,
+  vehicleIds,
+  vehicleLayerFilters,
+  vehiclesToGeoJson,
+  withModeFilter,
+} from "./vehicleLayers";
 
 /** What a click on the map hit: where to open the popup and what to show. */
 export interface PopupHit {
@@ -83,17 +90,20 @@ export default function AgencyLayer({
       hasRealtime,
       hasSchedule,
     });
-    const realtimeLayer = vehicleIds(id).dots;
+    const realtimeLayers = [vehicleIds(id).dots, vehicleIds(id).icons];
     const scheduledLayer = scheduledIds(id).icons;
 
     // Realtime vehicles first (they draw on top), then scheduled ones.
     registerHitTest(id, (e) => {
-      const idAt = (layer: string) =>
-        map.getLayer(layer) ? map.queryRenderedFeatures(e.point, { layers: [layer] })[0]?.properties?.id : undefined;
-      const busId = hasRealtime ? idAt(realtimeLayer) : undefined;
+      const idAt = (layers: string[]) => {
+        const present = layers.filter((l) => map.getLayer(l));
+        if (present.length === 0) return undefined;
+        return map.queryRenderedFeatures(e.point, { layers: present })[0]?.properties?.id;
+      };
+      const busId = hasRealtime ? idAt(realtimeLayers) : undefined;
       const bus = busId === undefined ? undefined : vehiclesRef.current.find((v) => mapFeatureId(id, v.id) === busId);
       if (bus) return { lngLat: [bus.lon, bus.lat], rows: vehiclePopupRows(bus) };
-      const trainId = hasSchedule ? idAt(scheduledLayer) : undefined;
+      const trainId = hasSchedule ? idAt([scheduledLayer]) : undefined;
       const train =
         trainId === undefined ? undefined : scheduledRef.current.find((v) => mapFeatureId(id, v.id) === trainId);
       const tz = timezoneRef.current;
@@ -120,8 +130,10 @@ export default function AgencyLayer({
     const shown = shownModes(modes, visibleModes);
     for (const [layerId, base] of routeTierFilters(id)) map.setFilter(layerId, tierFilterForModes(base, shown));
     const vehicleFilter = vehicleFilterForModes(shown);
-    const layers = [...(hasRealtime ? vehicleLayers(id) : []), ...(hasSchedule ? scheduledLayers(id) : [])];
-    for (const layer of layers) map.setFilter(layer.id, vehicleFilter);
+    if (hasRealtime) {
+      for (const [layerId, base] of vehicleLayerFilters(id)) map.setFilter(layerId, withModeFilter(base, vehicleFilter));
+    }
+    if (hasSchedule) for (const layer of scheduledLayers(id)) map.setFilter(layer.id, vehicleFilter);
   }, [map, id, modes, visibleModes, hasRealtime, hasSchedule]);
 
   useEffect(() => {

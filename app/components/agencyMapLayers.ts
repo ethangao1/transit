@@ -77,10 +77,10 @@ export function removeAgencyLayers(map: LayerHost, agencyId: string): void {
   for (const id of agencySourceIds(agencyId)) if (map.getSource(id)) map.removeSource(id);
 }
 
-/** Layers that show a pointer cursor on hover: the realtime dots and scheduled icons. */
+/** Layers that show a pointer cursor on hover: realtime dots and icons, scheduled icons. */
 export function clickableLayerIds(o: Pick<AgencyLayerOptions, "agencyId" | "hasRealtime" | "hasSchedule">): string[] {
   return [
-    ...(o.hasRealtime ? [vehicleIds(o.agencyId).dots] : []),
+    ...(o.hasRealtime ? [vehicleIds(o.agencyId).dots, vehicleIds(o.agencyId).icons] : []),
     ...(o.hasSchedule ? [scheduledIds(o.agencyId).icons] : []),
   ];
 }

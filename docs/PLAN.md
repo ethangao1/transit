@@ -448,3 +448,10 @@ Detailed plan (requirements with the user's answers, design, Tasks 1–8): [`mul
 - `TransitMap` keeps `enabled = null` until storage is read after mount, and renders `AgencyLayer` only for enabled cities, so a city turned off never fetches on load and there's no hydration mismatch. Turning a city off unmounts its `AgencyLayer`: polling and the schedule tick stop, and `mountAgencyLayers`' cleanup removes its hover listeners, layers and sources. The open popup is closed too.
 - `shownModes(modes, visible)` gives each agency's own filter (null = no filter).
 - Tests: stored-state parsing (bad JSON, unknown ids, later agencies), per-agency filters, cleanup with a mocked map (including a map that was already removed).
+
+#### Multi-agency Task 7 — DONE (not visually tested per AGENTS.md)
+
+- Realtime layers per agency, bottom to top: `<id>-vehicles-icons` (symbol; modes other than bus and unknown: the shared rectangle from `scheduledIcon.ts`, `icon-color` = delay colour, `icon-rotate` = `coalesce(bearing, 0)`, black halo like the circles' stroke), `<id>-vehicles-dots` (circle; bus and unknown-route vehicles), `<id>-vehicles-labels`.
+- `vehiclesToGeoJson` adds `bearing` (null when the feed has none; the icon then points north). TTC sends bearing for every vehicle; TransLink sends none, but its feed has no trains anyway.
+- Each realtime layer has a base filter; `withModeFilter(base, modeFilter)` combines it with the city's mode filter (`vehicleLayerFilters`). The click hit test and the hover cursor include the icons layer.
+- On the map today: TTC streetcars and LRT (Lines 5 and 6 when running, tram mode) are rectangles coloured by delay; buses in both cities stay circles; subway, SkyTrain, WCE and SeaBus stay scheduled rectangles in route colours.

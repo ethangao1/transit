@@ -128,7 +128,7 @@ describe("layer order across agencies", () => {
       const tl = groups(map, "translink");
       expect(tl.routes[0]).toBe("translink-routes-bus");
       expect(tl.routes.at(-1)).toBe("translink-routes-selected");
-      expect(tl.realtime).toEqual(["translink-vehicles-dots", "translink-vehicles-labels"]);
+      expect(tl.realtime).toEqual(["translink-vehicles-icons", "translink-vehicles-dots", "translink-vehicles-labels"]);
     });
   }
 

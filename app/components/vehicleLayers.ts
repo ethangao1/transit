@@ -1,7 +1,13 @@
 import type { Feature, FeatureCollection, Point } from "geojson";
-import type { CircleLayerSpecification, FilterSpecification, SymbolLayerSpecification } from "maplibre-gl";
+import type {
+  CircleLayerSpecification,
+  ExpressionSpecification,
+  FilterSpecification,
+  SymbolLayerSpecification,
+} from "maplibre-gl";
 import type { Mode } from "@/lib/gtfs/types";
 import type { Vehicle } from "@/lib/realtime/types";
+import { SCHEDULED_ICON_ID } from "./scheduledIcon";
 
 /** Zoom at which bus and train route labels appear. */
 export const VEHICLE_LABEL_MIN_ZOOM = 12;
@@ -11,6 +17,7 @@ export function vehicleIds(agencyId: string) {
   return {
     source: `${agencyId}-vehicles`,
     dots: `${agencyId}-vehicles-dots`,
+    icons: `${agencyId}-vehicles-icons`,
     labels: `${agencyId}-vehicles-labels`,
   };
 }
@@ -25,7 +32,10 @@ export interface VehicleFeatureProperties {
   id: string;
   routeShortName: string;
   mode: Mode | "unknown";
+  /** Delay colour. */
   color: string;
+  /** Degrees clockwise from north; null when the feed doesn't send it (icons then point north). */
+  bearing: number | null;
 }
 
 const FALLBACK_COLOR = "#666666";
@@ -75,6 +85,7 @@ export function vehiclesToGeoJson(
       routeShortName: v.routeShortName ?? v.routeId ?? "?",
       mode: v.mode ?? "unknown",
       color: delayColor(v),
+      bearing: v.bearing,
     },
   }));
   return { type: "FeatureCollection", features };
@@ -94,14 +105,56 @@ export function vehicleFilterForModes(visibleModes: readonly Mode[] | null): Fil
   return ["any", ["==", ["get", "mode"], "unknown"], ["in", ["get", "mode"], ["literal", [...visibleModes]]]];
 }
 
-/** An agency's realtime vehicle layers, bottom to top. They draw over routes and labels. */
+const mode: ExpressionSpecification = ["get", "mode"];
+/** Buses (and vehicles on routes missing from the static data) are circles. */
+const IS_DOT: ExpressionSpecification = ["in", mode, ["literal", ["bus", "unknown"]]];
+/** Other modes (metro, tram, rail, ferry, other) are rotated rectangles. */
+const IS_ICON: ExpressionSpecification = ["!", IS_DOT];
+
+/** Combines a layer's base filter with the mode filter (either may be null). */
+export function withModeFilter(
+  base: FilterSpecification | null,
+  modes: FilterSpecification | null,
+): FilterSpecification | null {
+  if (!base) return modes;
+  if (!modes) return base;
+  return ["all", base as ExpressionSpecification, modes as ExpressionSpecification];
+}
+
+/** Each realtime layer's base filter, to combine with the mode filter via withModeFilter. */
+export function vehicleLayerFilters(agencyId: string): [string, FilterSpecification | null][] {
+  return vehicleLayers(agencyId).map((l) => [l.id, (l.filter as FilterSpecification | undefined) ?? null]);
+}
+
+/**
+ * An agency's realtime vehicle layers, bottom to top. They draw over routes and labels.
+ * Trains, streetcars and ferries use the scheduled-vehicle rectangle filled with the delay
+ * colour and rotated by bearing; buses stay circles.
+ */
 export function vehicleLayers(agencyId: string): (CircleLayerSpecification | SymbolLayerSpecification)[] {
   const ids = vehicleIds(agencyId);
   return [
     {
+      id: ids.icons,
+      type: "symbol",
+      source: ids.source,
+      filter: IS_ICON,
+      layout: {
+        "icon-image": SCHEDULED_ICON_ID,
+        "icon-rotate": ["coalesce", ["get", "bearing"], 0],
+        "icon-rotation-alignment": "map",
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.72, 14, 1.2, 17, 1.8],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
+      // Black outline, like the bus circles' stroke.
+      paint: { "icon-color": ["get", "color"], "icon-halo-color": "#000000", "icon-halo-width": 1.5 },
+    },
+    {
       id: ids.dots,
       type: "circle",
       source: ids.source,
+      filter: IS_DOT,
       paint: {
         "circle-color": ["get", "color"],
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 14, 7, 17, 10],
