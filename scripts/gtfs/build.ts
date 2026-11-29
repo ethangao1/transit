@@ -29,6 +29,8 @@ export interface BuildOptions {
   excludedRouteTypes: readonly number[];
   /** Modes written to schedule.json (the agency's `scheduledModes`). */
   scheduledModes: readonly Mode[];
+  /** Put the route before every headsign (the agency's `prefixRouteToHeadsign`). */
+  prefixRouteToHeadsign?: boolean;
   builtAt?: Date;
   /** Called with a message for non-fatal problems, e.g. a missing feed_info.txt. */
   warn?: (message: string) => void;
@@ -84,6 +86,7 @@ export async function buildGtfs({
   publicDir,
   excludedRouteTypes,
   scheduledModes,
+  prefixRouteToHeadsign = false,
   builtAt = new Date(),
   warn = console.warn,
 }: BuildOptions): Promise<BuildResult> {
@@ -99,7 +102,7 @@ export async function buildGtfs({
   const feedInfo = await readOptional("feed_info.txt");
   if (!feedInfo) warn(`${input("feed_info.txt")} not found: feed version and dates will be empty`);
   const { routes, routeTypeCounts, excludedRouteIds } = parseRoutes(await read("routes.txt"), excludedRouteTypes);
-  const { trips, skippedCount } = parseTrips(await read("trips.txt"), routes);
+  const { trips, skippedCount } = parseTrips(await read("trips.txt"), routes, { prefixRouteToHeadsign });
 
   const wantedShapes = new Set(Object.values(trips).map((t) => t.shapeId).filter(Boolean));
   const shapePoints = await collectShapePoints(streamCsvRows(input("shapes.txt")), wantedShapes);

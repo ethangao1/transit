@@ -69,6 +69,7 @@ Unzip the agency's new GTFS into `gtfs-static/<id>/` (gitignored, not for redist
    - `...agencyPaths("<id>")`
    - `excludedRouteTypes`: route_type values to drop (usually `[]`)
    - `scheduledModes`: leave `[]` until step 4
+   - `prefixRouteToHeadsign: true` if its `trip_headsign` is only a direction ("Ouest") or a terminus, so popups show "24 Sherbrooke – Ouest"
    - `modeLabels`: the agency's names for its modes (others fall back to Bus, Metro, Tram, Rail, Ferry)
    - `notice`: the attribution the data licence requires (put the text in `lib/attribution.ts`), with `href` if it should link to the licence
    - `realtime`: the positions and trip-updates feed URLs (and alerts, if known), with `auth: { type: "none" }`, or `{ type: "query", param: "apikey", envVar: "<ID>_API_KEY" }` for a key in a query parameter, or `{ type: "header", header: "apikey", envVar: "<ID>_API_KEY" }` for a key in an HTTP header. Put the key in `.env`, never in the config. Use `realtime: null` if there are no feeds.

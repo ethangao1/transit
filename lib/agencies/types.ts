@@ -45,6 +45,11 @@ export interface AgencyConfig {
   excludedRouteTypes: readonly number[];
   /** Modes shown from the schedule because the realtime feed has none of their vehicles. */
   scheduledModes: readonly Mode[];
+  /**
+   * Set when trip_headsign is only a direction (the STM's "Ouest", "Nord"): the build then writes
+   * "<route> – <headsign>" so popups name the route. Leave unset when headsigns already name it.
+   */
+  prefixRouteToHeadsign?: boolean;
   /** Display labels for this agency's modes. Missing modes use the generic labels. */
   modeLabels: Partial<Record<Mode, string>>;
   /** Data licence / attribution notice shown in the footer. */

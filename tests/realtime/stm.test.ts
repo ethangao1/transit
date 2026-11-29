@@ -60,6 +60,15 @@ describe("STM static data", () => {
     expect(new Set(vehicles.map((v) => v.mode))).toEqual(new Set(["bus"]));
   });
 
+  it("gives headsigns that name the route, not just a direction", async () => {
+    const lookups = await getLookups(agencyDataDir("stm"));
+    const vehicles = buildVehicles(positions, tripUpdates, lookups);
+    for (const v of vehicles) {
+      expect(v.headsign).toMatch(/^\S+ .+ – /);
+      expect(v.headsign!.startsWith(v.routeShortName!)).toBe(true);
+    }
+  });
+
   it("gives delays from predicted times for most vehicles with a known trip", async () => {
     const lookups = await getLookups(agencyDataDir("stm"));
     const vehicles = buildVehicles(positions, tripUpdates, lookups).filter((v) => v.tripId && lookups.trips[v.tripId]);

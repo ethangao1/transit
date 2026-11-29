@@ -11,6 +11,8 @@ export const stm: AgencyConfig = {
   excludedRouteTypes: [],
   // The realtime feed has buses only; the metro is shown from the schedule.
   scheduledModes: ["metro"],
+  // trip_headsign is only a direction ("Ouest") or, for the métro, the terminus station.
+  prefixRouteToHeadsign: true,
   modeLabels: { bus: "Bus", metro: "Métro" },
   notice: { text: STM_NOTICE, href: STM_LICENCE_URL },
   // GTFS-RT v2 (v1 was retired in 2021). Keys come from the STM developer portal

@@ -22,6 +22,7 @@ async function buildAgency(agency: AgencyConfig) {
     publicDir,
     excludedRouteTypes: agency.excludedRouteTypes,
     scheduledModes: agency.scheduledModes,
+    prefixRouteToHeadsign: agency.prefixRouteToHeadsign,
   });
 
   console.log(`GTFS feed ${result.meta.feedVersion} (${result.meta.feedStartDate}–${result.meta.feedEndDate})`);
