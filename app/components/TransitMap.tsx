@@ -9,6 +9,7 @@ import AgencyLayer, { type AgencyStatus, type HitTest } from "./AgencyLayer";
 import { ANCHOR_LAYERS } from "./layerOrder";
 import CityPanel from "./CityPanel";
 import { readStoredCities, storeCities } from "./cityPrefs";
+import { fillMissingImage } from "./missingImages";
 import { PitchToggleControl } from "./pitchToggleControl";
 import type { PopupRow } from "./popupRows";
 import { routeLayerBeforeId } from "./routeLayers";
@@ -97,6 +98,11 @@ export default function TransitMap({ agencyModes }: { agencyModes: AgencyModes }
         zoom: first.zoom,
         // Keep OpenFreeMap / OpenStreetMap credit expanded, including on small screens.
         attributionControl: { compact: false },
+      });
+      // The basemap asks for some POI icons its sprite doesn't have; give them a blank image
+      // instead of a console warning per POI (missingImages.ts). Registered before the style loads.
+      map.on("styleimagemissing", (e) => {
+        if (map) fillMissingImage(map, e.id, new Set([SCHEDULED_ICON_ID]));
       });
       // visualizePitch tilts the compass icon so a tilted view is obvious.
       map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
