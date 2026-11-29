@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import GtfsRealtimeBindings from "gtfs-realtime-bindings";
 import { describe, expect, it } from "vitest";
 import { agencyDataDir, getLookups } from "../../lib/gtfs/lookups";
@@ -227,7 +228,7 @@ describe("getLookups", () => {
       await writeFile(path.join(dir, "routes.json"), JSON.stringify(routes));
       await writeFile(path.join(dir, "trips.json"), JSON.stringify(trips));
       await writeFile(path.join(dir, "meta.json"), JSON.stringify({ feedVersion: "X" }));
-      await writeFile(path.join(dir, "stoptimes.json"), JSON.stringify({}));
+      await writeFile(path.join(dir, "stoptimes.json.gz"), gzipSync(JSON.stringify({})));
       const first = await getLookups(dir);
       expect(first.routes["6641"].shortName).toBe("99");
       expect(await getLookups(dir)).toBe(first);

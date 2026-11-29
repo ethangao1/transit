@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Vehicle, VehiclesResponse } from "@/lib/realtime/types";
 
-export const POLL_INTERVAL_MS = 15_000;
+export const POLL_INTERVAL_MS = 60_000;
 
 /** Realtime vehicles endpoint for one agency. */
 export function vehiclesUrl(agencyId: string): string {
@@ -19,7 +19,7 @@ export interface VehiclesState {
 }
 
 /**
- * Polls the agency's vehicles endpoint every 15 s while the tab is visible. Keeps the last good data when a
+ * Polls the agency's vehicles endpoint every 60 s while the tab is visible. Keeps the last good data when a
  * poll fails. When a push server replaces polling, only this hook needs to change.
  */
 /** `enabled: false` (an agency without realtime feeds) never polls. */

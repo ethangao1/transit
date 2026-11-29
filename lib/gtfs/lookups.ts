@@ -2,27 +2,34 @@
 // Plain Node, no Next.js imports, so a standalone push server can reuse it.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
+import { gunzip } from "node:zlib";
 import type { FeedMeta, RoutesById, StopTimesById, TripsById } from "./types";
 
 export interface GtfsLookups {
   routes: RoutesById;
   trips: TripsById;
-  /** Scheduled times of every realtime trip (stoptimes.json). */
+  /** Scheduled times of every realtime trip (stoptimes.json.gz). */
   stopTimes: StopTimesById;
   meta: FeedMeta;
 }
 
 const cache = new Map<string, Promise<GtfsLookups>>();
 
+const gunzipAsync = promisify(gunzip);
+
+/** Reads a JSON file, decompressing it first when its name ends in .gz. */
 async function readJson<T>(file: string): Promise<T> {
-  return JSON.parse(await readFile(file, "utf8")) as T;
+  const bytes = await readFile(file);
+  const text = file.endsWith(".gz") ? (await gunzipAsync(bytes)).toString("utf8") : bytes.toString("utf8");
+  return JSON.parse(text) as T;
 }
 
 async function load(dir: string): Promise<GtfsLookups> {
   const [routes, trips, stopTimes, meta] = await Promise.all([
     readJson<RoutesById>(path.join(dir, "routes.json")),
     readJson<TripsById>(path.join(dir, "trips.json")),
-    readJson<StopTimesById>(path.join(dir, "stoptimes.json")),
+    readJson<StopTimesById>(path.join(dir, "stoptimes.json.gz")),
     readJson<FeedMeta>(path.join(dir, "meta.json")),
   ]);
   return { routes, trips, stopTimes, meta };

@@ -24,6 +24,11 @@ const keyed: RealtimeConfig = {
   tripUpdates: "https://feeds.example.com/trips?format=pb",
   auth: { type: "query", param: "apikey", envVar: "TEST_FEED_KEY" },
 };
+const headerKeyed: RealtimeConfig = {
+  positions: "https://header.example.com/positions",
+  tripUpdates: "https://header.example.com/trips",
+  auth: { type: "header", header: "apikey", envVar: "TEST_FEED_KEY" },
+};
 const open: RealtimeConfig = {
   positions: "https://open.example.com/vehicles",
   tripUpdates: "https://open.example.com/trips",
@@ -151,6 +156,31 @@ describe("fetchFeed", () => {
   it("throws FeedFetchError when the body isn't a GTFS-realtime feed", async () => {
     const fetchImpl = mockFetch(async () => new Response("<html>maintenance</html>", { status: 200 }));
     await expect(fetchFeed(keyed, "positions", { env, fetchImpl })).rejects.toBeInstanceOf(FeedFetchError);
+  });
+});
+
+describe("header auth", () => {
+  it("sends the key in the header and leaves the URL key-free", async () => {
+    const fetchImpl = mockFetch(async () => okResponse(positionBytes));
+    await fetchFeed(headerKeyed, "positions", { env, fetchImpl });
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe(headerKeyed.positions);
+    expect(String(url)).not.toContain(SECRET);
+    expect(init?.headers).toEqual({ apikey: SECRET });
+    expect(feedUrl(headerKeyed, "tripUpdates", env)).toBe(headerKeyed.tripUpdates);
+  });
+
+  it("keeps the key out of HTTP error messages", async () => {
+    const fetchImpl = mockFetch(async () => new Response("denied", { status: 400 }));
+    const err = await fetchFeed(headerKeyed, "positions", { env, fetchImpl }).catch((e) => e);
+    expect(err).toBeInstanceOf(FeedFetchError);
+    expect(err.message).not.toContain(SECRET);
+  });
+
+  it("throws MissingApiKeyError before any request when the key is unset", async () => {
+    const fetchImpl = vi.fn<typeof fetch>();
+    await expect(fetchFeeds(headerKeyed, { env: {}, fetchImpl })).rejects.toBeInstanceOf(MissingApiKeyError);
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 

@@ -6,6 +6,8 @@ import type { Mode } from "../gtfs/types";
 export type RealtimeAuth =
   /** Append `?<param>=<value of process.env[envVar]>` to every feed URL. */
   | { type: "query"; param: string; envVar: string }
+  /** Send the value of process.env[envVar] in the `header` HTTP header; the URL stays key-free. */
+  | { type: "header"; header: string; envVar: string }
   | { type: "none" };
 
 export interface RealtimeConfig {

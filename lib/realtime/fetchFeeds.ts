@@ -46,15 +46,29 @@ export function getApiKey(envVar: string, env: Env = process.env): string {
 
 /**
  * Request URL for one feed: with `auth.type === "query"`, the key from the env var is added as a
- * query parameter; with "none", the URL is used as is. Throws MissingApiKeyError when needed.
+ * query parameter; with "header" or "none", the URL is used as is. Throws MissingApiKeyError when needed.
  */
 export function feedUrl(realtime: RealtimeConfig, feed: FeedName, env: Env = process.env): string {
+  return feedRequest(realtime, feed, env).url;
+}
+
+/**
+ * URL and headers for one feed request. The key goes in the URL ("query") or in a header
+ * ("header"). Throws MissingApiKeyError when the key's env var isn't set.
+ */
+export function feedRequest(
+  realtime: RealtimeConfig,
+  feed: FeedName,
+  env: Env = process.env,
+): { url: string; headers: Record<string, string> } {
   const base = realtime[feed];
   const { auth } = realtime;
-  if (auth.type === "none") return base;
+  if (auth.type === "none") return { url: base, headers: {} };
+  const key = getApiKey(auth.envVar, env);
+  if (auth.type === "header") return { url: base, headers: { [auth.header]: key } };
   const url = new URL(base);
-  url.searchParams.set(auth.param, getApiKey(auth.envVar, env));
-  return url.toString();
+  url.searchParams.set(auth.param, key);
+  return { url: url.toString(), headers: {} };
 }
 
 export interface FetchOptions {
@@ -74,11 +88,12 @@ export async function fetchFeedBytes(
 ): Promise<Uint8Array> {
   const agencyName = options.agencyName ?? "Realtime";
   const fetchImpl = options.fetchImpl ?? fetch;
-  const url = feedUrl(realtime, feed, options.env);
+  const { url, headers } = feedRequest(realtime, feed, options.env);
 
   let res: Response;
   try {
     res = await fetchImpl(url, {
+      headers,
       signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
       cache: "no-store",
     });
@@ -109,8 +124,8 @@ export async function fetchFeeds(
   realtime: RealtimeConfig,
   options: FetchOptions = {},
 ): Promise<{ positions: FeedMessage; tripUpdates: FeedMessage }> {
-  // Build one URL first so a missing key fails before any request is made.
-  feedUrl(realtime, "positions", options.env);
+  // Build one request first so a missing key fails before any request is made.
+  feedRequest(realtime, "positions", options.env);
   const [positions, tripUpdates] = await Promise.all([
     fetchFeed(realtime, "positions", options),
     fetchFeed(realtime, "tripUpdates", options),

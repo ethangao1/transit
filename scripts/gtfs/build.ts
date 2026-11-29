@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { MODE_ORDER, type FeedMeta, type Mode } from "../../lib/gtfs/types";
 import { parseCsv } from "./csv";
 import { parseRoutes } from "./routes";
@@ -63,11 +64,13 @@ export function parseFeedInfo(csvText: string, builtAt: Date, modes: Mode[], tim
   };
 }
 
+/** Writes `data` as JSON, gzipped when `file` ends in .gz. Returns the size on disk. */
 async function writeJson(file: string, data: unknown): Promise<number> {
   const text = JSON.stringify(data);
+  const bytes = file.endsWith(".gz") ? gzipSync(text) : Buffer.from(text);
   await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, text);
-  return Buffer.byteLength(text);
+  await writeFile(file, bytes);
+  return bytes.length;
 }
 
 /**
@@ -111,7 +114,7 @@ export async function buildGtfs({
   const meta = parseFeedInfo(feedInfo, builtAt, MODE_ORDER.filter((m) => modeCounts[m]), timezone);
 
   // Stop times, read in one pass: `scheduledModes` trips go to schedule.json (browser), every
-  // other trip to stoptimes.json (server), for delays when a feed sends only predicted times.
+  // other trip to stoptimes.json.gz (server; gzipped because STM's is about 146 MB as plain JSON), for delays when a feed sends only predicted times.
   const scheduledTrips = scheduledTripIds(routes, trips, scheduledModes);
   const realtimeTrips = new Set(Object.keys(trips).filter((id) => !scheduledTrips.has(id)));
   const { byTrip: allStopTimes, untimedCount } = await collectStopTimes(
@@ -143,7 +146,7 @@ export async function buildGtfs({
     [path.join(dataDir, "routes.json"), routes],
     [path.join(dataDir, "trips.json"), trips],
     [path.join(dataDir, "meta.json"), meta],
-    [path.join(dataDir, "stoptimes.json"), tripStopTimes],
+    [path.join(dataDir, "stoptimes.json.gz"), tripStopTimes],
     [path.join(publicDir, "routes.geojson"), geojson],
     [path.join(publicDir, "schedule.json"), schedule],
   ];

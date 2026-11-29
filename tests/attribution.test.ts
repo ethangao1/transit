@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TRANSLINK_NOTICE, TTC_LICENCE_URL, TTC_NOTICE } from "../lib/attribution";
+import { TRANSLINK_NOTICE, STM_LICENCE_URL, STM_NOTICE, TTC_LICENCE_URL, TTC_NOTICE } from "../lib/attribution";
 
 describe("TRANSLINK_NOTICE", () => {
   it("matches TransLink's required wording exactly", () => {
@@ -14,5 +14,12 @@ describe("TTC_NOTICE", () => {
   it("is the Open Government Licence – Toronto default statement, linked to the licence", () => {
     expect(TTC_NOTICE).toBe("Contains information licensed under the Open Government Licence – Toronto.");
     expect(TTC_LICENCE_URL).toBe("https://open.toronto.ca/open-data-licence/");
+  });
+});
+
+describe("STM_NOTICE", () => {
+  it("credits the STM as the source under CC BY 4.0, linked to the licence", () => {
+    expect(STM_NOTICE).toBe("Source : Société de transport de Montréal (STM). Données sous licence CC BY 4.0.");
+    expect(STM_LICENCE_URL).toBe("https://creativecommons.org/licenses/by/4.0/");
   });
 });

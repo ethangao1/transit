@@ -75,5 +75,5 @@ export interface TripStopTimes {
   dep?: number[];
 }
 
-/** data/gtfs/<id>/stoptimes.json: scheduled times of every trip shown from realtime data. */
+/** data/gtfs/<id>/stoptimes.json.gz (gzipped JSON): scheduled times of every trip shown from realtime data. */
 export type StopTimesById = Record<string, TripStopTimes>;

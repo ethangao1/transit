@@ -1,4 +1,4 @@
-// Build stage: scheduled times at every stop of every realtime trip -> data/gtfs/<id>/stoptimes.json.
+// Build stage: scheduled times at every stop of every realtime trip -> data/gtfs/<id>/stoptimes.json.gz.
 // Used on the server to work out delays when a feed sends only predicted times.
 import type { StopTimesById } from "../../lib/gtfs/types";
 import type { StopTimeRow } from "./schedule";

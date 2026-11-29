@@ -11,3 +11,10 @@ export const TRANSLINK_NOTICE =
  */
 export const TTC_NOTICE = "Contains information licensed under the Open Government Licence – Toronto.";
 export const TTC_LICENCE_URL = "https://open.toronto.ca/open-data-licence/";
+
+/**
+ * STM data is licensed CC BY 4.0, with STM credited as the source
+ * (stm.info/a-propos/documents-donnees/donnees-ouvertes).
+ */
+export const STM_NOTICE = "Source : Société de transport de Montréal (STM). Données sous licence CC BY 4.0.";
+export const STM_LICENCE_URL = "https://creativecommons.org/licenses/by/4.0/";

@@ -1,6 +1,7 @@
 import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { translink } from "../../lib/agencies/translink";
 import { buildGtfs, type BuildOptions, type BuildResult } from "../../scripts/gtfs/build";
@@ -75,8 +76,8 @@ describe("buildGtfs (end to end on fixtures)", () => {
     });
   });
 
-  it("writes stoptimes.json with every stop's scheduled times for realtime trips only", async () => {
-    const stopTimes = await readJson(path.join(dataDir, "stoptimes.json"));
+  it("writes stoptimes.json.gz with every stop's scheduled times for realtime trips only", async () => {
+    const stopTimes = JSON.parse(gunzipSync(await readFile(path.join(dataDir, "stoptimes.json.gz"))).toString("utf8"));
     const trips = await readJson(path.join(dataDir, "trips.json"));
     const schedule = await readJson(path.join(publicDir, "schedule.json"));
     const scheduledIds = new Set(schedule.trips.map((t: { id: string }) => t.id));

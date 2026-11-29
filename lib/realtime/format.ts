@@ -18,8 +18,11 @@ export function formatAge(timestampSec: number | null, nowMs: number = Date.now(
   return `${Math.floor(minutes / 60)} h ago`;
 }
 
-/** A response counts as stale once it's older than this, e.g. after several failed polls. */
-export const STALE_AFTER_MS = 45_000;
+/**
+ * A response counts as stale once it's older than this, e.g. after several failed polls. With 60 s
+ * polling and a 60 s server cache, a healthy response can be about 120 s old.
+ */
+export const STALE_AFTER_MS = 180_000;
 
 export function isStale(lastUpdatedMs: number | null, nowMs: number = Date.now()): boolean {
   return lastUpdatedMs === null || nowMs - lastUpdatedMs > STALE_AFTER_MS;

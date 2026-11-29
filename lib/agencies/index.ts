@@ -1,5 +1,6 @@
 // Registry of every agency on the map. To add one: write lib/agencies/<id>.ts and list it here.
 import type { Mode } from "../gtfs/types";
+import { stm } from "./stm";
 import { translink } from "./translink";
 import { ttc } from "./ttc";
 import type { AgencyConfig } from "./types";
@@ -7,7 +8,7 @@ import type { AgencyConfig } from "./types";
 export type { AgencyConfig, AgencyNotice, RealtimeAuth, RealtimeConfig } from "./types";
 
 /** Every agency, in display order. The first one is where the map opens. */
-export const AGENCIES: readonly AgencyConfig[] = [translink, ttc];
+export const AGENCIES: readonly AgencyConfig[] = [translink, ttc, stm];
 
 /** Thrown by getAgency for an id that isn't in the registry. */
 export class UnknownAgencyError extends Error {

@@ -485,3 +485,23 @@ Detailed plan (requirements with the user's answers, design, Tasks 1–8): [`mul
 
 - `docs/PLAN.md`: the sections above "Task Breakdown (history)" now describe the multi-agency app (requirements, future goals 12–14, background, architecture, directory structure, agency config format, data formats, delay selection, error handling). The single-agency task log and findings are kept as history.
 - README: per-agency commands, both notices, updating each agency's GTFS, and step-by-step "Adding an agency".
+
+### STM (Montréal) and 60 s polling (29 Nov 2026)
+
+**Asked:** add the STM, as transit-data did (its docs/FINDINGS.md, "STM (Montréal): feasibility"). User's answers:
+- **Key:** the same `STM_API_KEY` as the transit-data collector. The limit (10,000 requests/day per account) is shared, but the map isn't left on all day, so requests aren't counted.
+- **Polling:** every 60 s for all agencies. The client polls every 60 s, and the server cache (`cacheLife`) is 60 s, `expire` 120 s. `STALE_AFTER_MS` goes from 45 s to 180 s (a healthy response can be about 120 s old).
+- **Metro:** shown at scheduled positions, like the TTC subway and SkyTrain. The realtime feed has buses only.
+- **Static GTFS:** unzipped once from the collector's archived copy (version `2026-11-29_9f9b8bb89143`, feed `20261029135439_26N`, 24 Aug 2026 – 3 Jan 2027).
+
+**Changes:**
+- `RealtimeAuth` has a new `{ type: "header"; header; envVar }` option. `feedRequest()` returns the URL and headers, and the key goes only in the header. Tests check that the URL and error messages never contain the key.
+- `lib/agencies/stm.ts`: Montréal, `[-73.6, 45.52]`, zoom 11, `scheduledModes: ["metro"]`, labels Bus / Métro, v2 feeds with the `apikey` header. `STM_NOTICE` (CC BY 4.0) is in `lib/attribution.ts`, linked to the licence.
+
+**Findings:**
+- **Build:** 210 routes (206 bus, 4 metro), 238,895 trips, 537 shapes. No `shape_dist_traveled`, so stop distances are projected (the build already handles that). Metro schedule: 15,502 trips, 72 stops. Took 15 s.
+- **Output sizes:** `routes.geojson` 2.4 MB, `schedule.json` 6.5 MB, `trips.json` 26.8 MB, **`stoptimes.json` 146 MB**, which is over GitHub's 100 MB file limit. (Dropping services that ended before the build date would only get it to about 97 MB.) **Fix (user's choice): the build writes `stoptimes.json.gz` for every agency, and `getLookups` gunzips it.** STM 26.7 MB, TTC 17.0 MB (was 55 MB), TransLink 5.4 MB (was 31 MB). TransLink's and TTC's existing files were gzipped as they were rather than rebuilt, so their `builtAt` is unchanged.
+- **Feed sample** (Sun 29 Nov 2026, 13:51 local): 517 vehicles, all with position, bearing, speed, trip_id and stop_id. Trip updates: 1,323 trips, 40,235 stop time updates, absolute times only (no `delay`), so delays come from `stoptimes.json`.
+- **Merge:** 517 of 517 trip_ids are in the static data (all get headsigns); 452 get a delay (median +49 s, 5th–95th percentile −67 s to +468 s). All realtime vehicles are buses.
+- `schedule:now -- stm` at 13:52 Sunday: 28 metro trains (Line 1: 10, Line 2: 13, Line 4: 2, Line 5: 3).
+- **Production check** (`next build` + `next start`, one request per agency): STM 513 vehicles (444 with delay, all with headsigns), TTC 1,311, TransLink 672. The STM response doesn't contain the key.

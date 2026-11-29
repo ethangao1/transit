@@ -11,6 +11,6 @@ import { loadVehicles, type VehiclesResult } from "@/lib/realtime/loadVehicles";
  */
 export async function getVehicles(agencyId: string): Promise<VehiclesResult> {
   "use cache";
-  cacheLife({ stale: 15, revalidate: 15, expire: 60 });
+  cacheLife({ stale: 60, revalidate: 60, expire: 120 });
   return loadVehicles(getAgency(agencyId));
 }
